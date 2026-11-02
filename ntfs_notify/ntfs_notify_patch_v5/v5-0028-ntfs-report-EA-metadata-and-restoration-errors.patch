@@ -1,4 +1,4 @@
-From cacd0b7fb0ea9e9f59b5e4b75c824dbb2d7d8632 Mon Sep 17 00:00:00 2001
+From 37430095f36895ae1baea3cc747a41470efcd020 Mon Sep 17 00:00:00 2001
 From: Xuewen Wang <wangxuewen@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v5 28/31] ntfs: report EA metadata and restoration errors
@@ -20,12 +20,12 @@ and existing shutdown decisions, including on recovery-time ENOMEM.
 
 Signed-off-by: Xuewen Wang <wangxuewen@kylinos.cn>
 ---
-Additional V5 validation:
-- Thirteen extracted-source scenarios verify EA setter report ownership,
-  local corruption, lower read/update errors, missing AttrDef, ENOMEM
-  and the attribute-size limit. Lower reports are not duplicated.
-- These userspace tests use controlled dependencies and ASan/UBSan;
-  they do not simulate kernel memory pressure or physical device faults.
+Validation:
+- Thirteen cases cover EA setter report ownership, local corruption,
+  lower read/update errors, missing AttrDef, ENOMEM and the attribute-size
+  limit. Lower-level reports are not duplicated.
+- All pass in an extracted-source userspace harness with controlled
+  dependencies under ASan/UBSan; checks cover reporting calls.
 
  fs/ntfs/ea.c | 161 ++++++++++++++++++++++++++++++++-------------------
  1 file changed, 103 insertions(+), 58 deletions(-)

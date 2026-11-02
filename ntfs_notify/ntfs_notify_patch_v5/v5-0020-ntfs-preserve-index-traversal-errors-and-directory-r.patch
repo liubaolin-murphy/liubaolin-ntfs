@@ -1,4 +1,4 @@
-From 987681ba6c9245f947b11f750a79e35ef27dafd2 Mon Sep 17 00:00:00 2001
+From 034d8c8fc82deea5a6a8d014cb3fb3724e0de4ca Mon Sep 17 00:00:00 2001
 From: Dandan Wu <wudandan@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v5 20/31] ntfs: preserve index traversal errors and directory

@@ -1,4 +1,4 @@
-From cff945b9b18199d35ad62173150661ccb75ea0cc Mon Sep 17 00:00:00 2001
+From 102743086765b632d690e489c2633b3abcbaf87d Mon Sep 17 00:00:00 2001
 From: Baolin Liu <liubaolin@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v5 25/31] ntfs: report MFT record validation and lifecycle

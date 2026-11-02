@@ -1,4 +1,4 @@
-From 0f326d4fe910059a3720841f54681c8c0fbd2ad8 Mon Sep 17 00:00:00 2001
+From 282fb353222f3b723b49842c0a5fa894047be44c Mon Sep 17 00:00:00 2001
 From: Baolin Liu <liubaolin@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v5 18/31] ntfs: report inode metadata and eviction cleanup
@@ -6,8 +6,8 @@ Subject: [PATCH v5 18/31] ntfs: report inode metadata and eviction cleanup
 
 Report corrupt inode metadata, stale extent references and missing
 required attributes as EFSCORRUPTED. During FILE_NAME synchronization,
-report missing index entries and unused parents unless the child is
-being deleted. Retain best-effort parent lookup handling.
+report missing index entries. Also report unused parents unless the
+child is being deleted. Retain best-effort parent lookup handling.
 
 Use volume reports for deletion and eviction cleanup. Report failed
 attribute walks even on ENOMEM or interruption: deletion still frees the

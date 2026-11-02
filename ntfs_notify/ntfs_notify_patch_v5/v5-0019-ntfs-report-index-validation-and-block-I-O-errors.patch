@@ -1,4 +1,4 @@
-From 043d9c6daa685a804db91dfd9bef0ee101d53bc1 Mon Sep 17 00:00:00 2001
+From a825f1b6a1b315bf813655c84078e5aa0bf4bbf0 Mon Sep 17 00:00:00 2001
 From: Dandan Wu <wudandan@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v5 19/31] ntfs: report index validation and block I/O errors
@@ -16,14 +16,14 @@ repeating corruption already reported by the attribute-read path.
 
 Signed-off-by: Dandan Wu <wudandan@kylinos.cn>
 ---
-
-
-Nested index-read validation:
-- Exercise the real attribute reader and index-block wrapper together.
-- Propagated EUCLEAN is reported once; short reads, invalid positions,
-  MST failures and local block corruption still report.
-- Thirty combined index/bitmap cases pass under ASan/UBSan with
-  controlled lower dependencies, including separate generic I/O events.
+Validation:
+- Thirty combined index/bitmap cases exercise the real attribute reader
+  with the index-block wrapper and bitmap modifier. This set also covers
+  patch 22.
+- Propagated EUCLEAN is reported once on index reads; short reads, invalid
+  positions, MST failures and local block corruption still report.
+- All pass in an extracted-source userspace harness with controlled
+  dependencies under ASan/UBSan; checks cover reporting calls.
 
  fs/ntfs/index.c | 113 +++++++++++++++++++++++++++++-------------------
  1 file changed, 69 insertions(+), 44 deletions(-)

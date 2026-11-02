@@ -16,12 +16,12 @@ failed extent lookup as proof that the remaining extents are missing.
 
 Signed-off-by: Baolin Liu <liubaolin@kylinos.cn>
 ---
-Additional V5 validation:
-- Twelve extracted-source scenarios verify that failed extent lookups
-  retain ENOMEM, EIO, EUCLEAN, EINTR and ERESTARTSYS. Only ENOENT
-  permits the missing-extent check; valid exhaustion still succeeds.
-- These userspace tests use controlled dependencies and ASan/UBSan;
-  they do not simulate kernel memory pressure or physical device faults.
+Validation:
+- Twelve scenarios verify preservation of ENOMEM, EIO, EUCLEAN, EINTR
+  and ERESTARTSYS from extent lookups. Only ENOENT permits the
+  missing-extent check; valid exhaustion succeeds.
+- All pass in an extracted-source userspace harness with controlled
+  dependencies under ASan/UBSan.
 
  fs/ntfs/aops.c     |   2 +-
  fs/ntfs/attrib.c   | 123 +++++++++++++++++++++++++++++++++++----------

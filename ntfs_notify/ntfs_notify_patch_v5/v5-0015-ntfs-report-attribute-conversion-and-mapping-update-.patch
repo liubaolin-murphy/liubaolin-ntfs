@@ -1,4 +1,4 @@
-From 53684117381307a462fee1178bc4a0dbbdcb41f1 Mon Sep 17 00:00:00 2001
+From 94e42bc57d7ae59403a8c14f335807d3a777cbb4 Mon Sep 17 00:00:00 2001
 From: Baolin Liu <liubaolin@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v5 15/31] ntfs: report attribute conversion and mapping update
@@ -14,37 +14,23 @@ record cleanup separately from the initiating error. Include failure to
 restore the resident record after an unsuccessful conversion.
 
 Report a failed attribute-list update after moving a record to make
-room for sparse metadata, without repeating reports already issued
-by the list updater. Add a report-status output to the locked list
-update helper so callers can detect an existing event. Pass the status
-through list-entry removal to avoid repeating its persistence error
-in the record-removal caller.
+room for sparse metadata, unless the list updater already reported it.
+Have the locked list updater expose whether it issued a report, and
+propagate that status through list-entry removal to avoid duplicate
+persistence reports.
 
 Signed-off-by: Baolin Liu <liubaolin@kylinos.cn>
 ---
-Additional V5 validation:
-- Six extracted-source scenarios cover successful and failed resident
-  record restoration, initiating corruption and separate cluster-free
-  failure. The initiating errno is preserved.
-- These userspace tests use controlled dependencies and ASan/UBSan;
-  they do not simulate kernel memory pressure or physical device faults.
-
-Relocation follow-up validation:
-- Thirteen extracted-source scenarios cover attribute-list update
-  failures after moving a record, successful persistence and avoiding
-  a duplicate report when the update helper already reported.
-- Eight additional cases exercise the exact update helper and its
-  reporting status output.
-  Original errnos are preserved.
-- These are userspace tests with controlled dependencies and
-  ASan/UBSan, not kernel fault-injection tests.
-
-List-entry removal validation:
-- Twelve extracted-source cases exercise record removal, list-entry
-  removal and persistence together, including early failures.
-- Six cases repeat the persistence error before the fix. All twelve
-  pass afterward with ASan/UBSan and preserved errnos.
-- Controlled dependencies check report calls, not kernel events.
+Validation:
+- Six cases cover resident-record restoration and independent
+  cluster-release failures, preserving the initiating errno.
+- Thirteen cases cover list persistence after moving a record for sparse
+  metadata, including success and suppression of duplicate reports.
+- Eight cases check the list updater's reporting-status output; twelve
+  exercise record removal, list-entry removal and persistence together.
+- All pass in extracted-source userspace harnesses with controlled
+  dependencies under ASan/UBSan. These check reporting calls, not kernel
+  FAN_FS_ERROR event delivery.
 
  fs/ntfs/attrib.c   | 157 ++++++++++++++++++++++++++++++++++-----------
  fs/ntfs/attrlist.c |  18 ++++--

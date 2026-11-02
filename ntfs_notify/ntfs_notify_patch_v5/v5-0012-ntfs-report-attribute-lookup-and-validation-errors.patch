@@ -1,4 +1,4 @@
-From c698b085b1d920e1cba3bbcb817873275222218d Mon Sep 17 00:00:00 2001
+From 09c1b1e8e87b6a2f8158125d7414ff90b2a0a16f Mon Sep 17 00:00:00 2001
 From: Baolin Liu <liubaolin@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v5 12/31] ntfs: report attribute lookup and validation errors

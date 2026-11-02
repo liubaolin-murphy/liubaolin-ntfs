@@ -1,4 +1,4 @@
-From cb0c6ccc72a2083e924049e65848133074d70123 Mon Sep 17 00:00:00 2001
+From 883cdc3174fdf8bb706ae48d5a06dfccc9abe44f Mon Sep 17 00:00:00 2001
 From: Xuewen Wang <wangxuewen@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v5 13/31] ntfs: report attribute record update and cleanup
@@ -19,12 +19,11 @@ report in the outer attribute-removal loop.
 
 Signed-off-by: Xuewen Wang <wangxuewen@kylinos.cn>
 ---
-
-
-Nested removal validation:
-- Twelve exact-source cases include the outer attribute-removal loop.
-- Nine failure cases previously reported twice; each now reports once.
-- Controlled dependencies with ASan/UBSan; no kernel injection hooks.
+Validation:
+- Twelve cases exercise record removal and the outer attribute-removal
+  loop together, checking that propagated failures are reported once.
+- All pass in an extracted-source userspace harness with controlled
+  dependencies under ASan/UBSan; checks cover reporting calls.
 
  fs/ntfs/attrib.c | 136 +++++++++++++++++++++++++++++++++++------------
  1 file changed, 101 insertions(+), 35 deletions(-)

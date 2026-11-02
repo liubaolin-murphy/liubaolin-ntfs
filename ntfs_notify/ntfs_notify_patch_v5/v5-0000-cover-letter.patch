@@ -1,4 +1,4 @@
-From d67668b73e46c7c13e58319dc4c02487e73fc7eb Mon Sep 17 00:00:00 2001
+From f9e0df1580683bba829282bf7dc8dca7a43aebf7 Mon Sep 17 00:00:00 2001
 From: Xuewen Wang <wangxuewen@kylinos.cn>
 Date: Thu, 29 Oct 2026 13:56:08 +0800
 Subject: [PATCH v5 00/31] ntfs: report metadata errors and shutdown through FAN_FS_ERROR
@@ -21,63 +21,61 @@ filesystem errors to ESTALE.
 Based on ntfs-next commit 5dffb7307023
 ("ntfs: handle a failed size rollback in the write error path").
 
-Changes since v4:
-- Rebase all 31 patches onto the updated ntfs-next.
-- Adapt patch 23 to the upstream file-write size rollback fix. Preserve
-  its locking, resident-attribute handling and size restoration; add
-  filesystem error reports for failed initialized-size and data-size
-  restoration.
-- Retain the new minimum INDX entries_offset validation in patch 19.
-  Return and report EUCLEAN when it detects corruption.
-- Preserve the upstream logfile USA count widening and adapt to the
-  current iomap code and const mnt_idmap interfaces.
-- Make ntfs_attr_exist() distinguish an absent attribute from search
-  context or lookup failures, and update every caller.
-- Route the remaining ntfs_read_inode_mount() failure through common
-  cleanup so it returns the specific errno instead of -1.
-- Consolidate local metadata reports at shared error exits throughout
-  the series. Keep independent recovery failures and reports for
-  different inodes separate.
-- Audit EA read errors: missing required attributes with HasEA set are
-  corruption; lower-level read errors retain their reports. Check HasEA
-  under mrec_lock and use EFBIG for the readall implementation limit.
-- Report EIO from LZNT1 block reads and nonresident WOF chunk reads;
-  retain allocation errors and lower-level resident-read reporting.
-- Preserve non-ENOENT failures while mapping the complete runlist,
-  report failed resident-record restoration, and avoid repeating
-  lower-level reports in the EA setter.
-- Report failed attribute-list persistence after extent-entry changes,
-  including space-making for mapping pairs or record relocation. Preserve
-  original resident-resize and relocation errors instead of replacing
-  them with ENOSPC or ENOMEM.
-- Avoid duplicate reports when the attribute-list updater already reported
-  the failure, including resident relocation and list-entry removal.
-- Avoid reporting resident WOF table read errors again when the MFT or
-  attribute lookup path already reported them.
-- Consolidate index bitmap-clear reporting in the modifier so the clear
-  wrapper does not repeat the same local error report.
-- Treat positive reparse-index cleanup lengths as success during create
-  rollback; report only negative errors.
-- Report malformed fully mapped runlists rejected by insert/collapse/punch
-  helpers as EUCLEAN. Keep invalid ranges and allocation failures distinct.
-- Report insert-range allocation failure after an in-place split or merge.
-  Leave allocation failures before any runlist change unreported.
-- Avoid repeating record-removal reports in the outer removal loop,
-  and propagated read-corruption reports in index-block reads and
-  bitmap allocation. Keep reports for failed cleanup and local checks.
-- Recheck reporting paths on the rebased tree and rerun the validation
-  listed below, including targeted tests of the new INDX offset check.
+Changes in v5 (since v4):
 
-The v3 review feedback remains addressed:
-- Extend reporting to previously uncovered corruption and recovery
-  failures across system metadata, attributes, runlists, indexes, MFT
-  records, compressed streams, EA/ACLs, named streams and reparse data.
-  This includes ntfs_ib_read(), nonresident iomap and the current lookup
-  path, ntfs_lookup_inode_by_name().
-- Reuse ntfs_inode_base() for base-file attribution, with volume reports
-  when inode eviction prevents retaining a file reference.
-- Use test_and_set_bit(NV_Shutdown, &vol->flags) so concurrent shutdown
-  callers initiate only one report for the transition.
+Address the four points raised during the v4 review:
+- Patch 4: ntfs_attr_exist() now returns 1 for a present attribute, 0 only
+  for -ENOENT, and the negative errno for search-context or other lookup
+  failures. Its callers propagate negative results instead of treating an
+  error as an absent attribute.
+- Patch 5: The remaining inner ntfs_read_locked_inode() failure in
+  ntfs_read_inode_mount() now goes through common cleanup and returns its
+  specific errno instead of the literal -1.
+- Patch 6 and other affected paths: defer local reports to common exits,
+  after releasing resources acquired on those paths. Suppress a duplicate
+  when a lower layer already reported the same failure, but retain a report
+  for an independent cleanup or recovery failure.
+  The follow-up audit also covers resident WOF reads, attribute-list and
+  nested-attribute removal, and index/bitmap operations.
+- Patch 28: distinguish malformed EA metadata and missing required EA
+  attributes from read failures. Preserve lower-level EIO, ENOMEM, EFBIG
+  and other errors. In listxattr(), recheck HasEA under mrec_lock and report
+  missing required EA_INFORMATION or EA as -EUCLEAN. Ordinary missing keys
+  remain -ENODATA, and lower-layer reports are not duplicated.
+
+Other changes since v4:
+- Rebase all 31 patches onto the updated ntfs-next base. Adapt the series to
+  the upstream write-size rollback change, the minimum INDX entries_offset
+  check, the logfile USA-count widening, and the current iomap and const
+  mnt_idmap interfaces.
+- Adapt patch 23 to the rebased file-write rollback path. The upstream size
+  rollback implementation is retained; this series adds FAN_FS_ERROR
+  reporting and records the volume error when an attempted size rollback
+  fails.
+- Adapt patch 19 to the existing minimum INDX entries_offset validation and
+  report the resulting corruption as -EFSCORRUPTED (-EUCLEAN) from the
+  affected index-read paths.
+- The follow-up audit adds reports for EIO from LZNT1 block reads and direct
+  nonresident WOF table/chunk reads, and for failure to restore the resident
+  MFT record after an unsuccessful conversion. It also preserves errors
+  returned by lower-level runlist operations.
+- In patch 23, treat positive reparse-index cleanup lengths as success and
+  report only negative cleanup errors. Recheck the reporting paths on the
+  rebased tree and rerun the validation listed below.
+
+The v3 maintainer feedback is retained and rechecked in v5:
+- The cited omission paths are covered: ntfs_ib_read() reports local
+  short-read, MST and index-block corruption errors, and corruption exits
+  in ntfs_read_iomap_begin_non_resident() report as well. The current tree's
+  corresponding directory-lookup path is ntfs_lookup_inode_by_name(); its
+  corruption exits report against the affected directory. Genuine I/O and
+  allocation errors, ordinary EOF and missing names or streams retain their
+  existing meaning.
+- Use ntfs_inode_base() at the affected call sites for base-file
+  attribution, with volume reports when inode lifetime prevents retaining a
+  safe file reference.
+- Use test_and_set_bit(NV_Shutdown, &vol->flags), so concurrent callers
+  notify only the first caller for each clear-to-set shutdown transition.
 
 The series remains split by metadata subsystem and recovery operation.
 The search-context API conversion stays together with all its callers.
@@ -125,10 +123,11 @@ Validation:
   Forty-two additional cases exercise nested attribute removal and
   index/bitmap reads, distinguishing propagated corruption from local
   detection, I/O errors and independent failed cleanup.
-- A separate test kernel injected ENOMEM, EIO, EUCLEAN and ENOENT at the
-  inner MFT bootstrap read on an earlier V5 tree. That function is
-  unchanged by this follow-up. The first three errnos were preserved;
-  missing required metadata was returned as EUCLEAN.
+- Fault injection in a separate test kernel validated errno handling in
+  ntfs_read_inode_mount(). The tested function matches the final v5
+  implementation apart from the test instrumentation. ENOMEM, EIO and
+  EUCLEAN were preserved; missing required metadata (ENOENT) returned
+  EUCLEAN.
 - The QEMU test runs used non-strict KCSAN and lockdep; all 3 KCSAN
   selftests passed, and no KCSAN or lockdep diagnostics were printed.
 

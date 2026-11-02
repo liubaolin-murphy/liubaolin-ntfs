@@ -1,4 +1,4 @@
-From 95c366762fce5861f8af608cfd71b1be11de47e5 Mon Sep 17 00:00:00 2001
+From f928d3e69599d9dfe4a1a3bc0fce7d5b53ed8f0a Mon Sep 17 00:00:00 2001
 From: Dandan Wu <wudandan@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v5 10/31] ntfs: report LZNT1 and WOF compressed stream errors
@@ -6,9 +6,10 @@ Subject: [PATCH v5 10/31] ntfs: report LZNT1 and WOF compressed stream errors
 Compressed I/O can detect malformed LZNT1 data or WOF metadata and
 compressed data without reporting it. Report corruption as EFSCORRUPTED
 and retain underlying read, mapping and allocation errors.
-Also report EIO from LZNT1 block reads and direct WOF table/chunk
-reads. Leave resident WOF mapping and lookup errors to the lower
-layers that already report them.
+
+Also report EIO from LZNT1 block reads and direct reads of nonresident
+WOF tables and chunks. Avoid repeating metadata reports from resident
+WOF mapping and lookup failures.
 
 Save compression-buffer allocation errors before cleanup so ENOMEM does
 not become EIO. Report failed mapping updates after compressed writes
@@ -16,20 +17,14 @@ and failed cluster release separately from the initiating error.
 
 Signed-off-by: Dandan Wu <wudandan@kylinos.cn>
 ---
-Follow-up validation:
-- Exact-source harnesses reproduce missing LZNT1/WOF EIO reports before
-  the fix. All 17 scenarios pass afterward with ASan/UBSan, including
-  allocation failures, resident-read reporting and cleanup checks.
-- These are userspace tests with controlled dependencies; no kernel test
-  hooks are included in this patch.
-
-Resident WOF table validation:
-- Thirty extracted-source table/chunk cases check error reporting,
-  errno preservation and cleanup. Three resident table cases
-  reported the lower-layer failure twice before the fix; all
-  thirty cases pass with ASan/UBSan after the fix.
-- This uses the real table parser with controlled dependencies;
-  it does not measure kernel FAN_FS_ERROR event delivery.
+Validation:
+- Seventeen LZNT1/WOF scenarios cover EIO reporting, allocation failures,
+  resident reads and cleanup.
+- Thirty additional WOF table/chunk cases use the real table parser to
+  check errno preservation, cleanup and resident-read report ownership.
+- All pass in extracted-source userspace harnesses with controlled
+  dependencies under ASan/UBSan. These check reporting calls, not kernel
+  FAN_FS_ERROR event delivery.
 
  fs/ntfs/compress.c | 35 ++++++++++++++++++++++++++++-------
  fs/ntfs/wof.c      | 39 ++++++++++++++++++++++++++++++++++-----

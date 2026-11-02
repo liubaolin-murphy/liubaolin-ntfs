@@ -1,4 +1,4 @@
-From be5f648ef400110bf813204694ab64732cedf6bf Mon Sep 17 00:00:00 2001
+From 4382f8303faef1eefc2b4fea8585f5075621d3b7 Mon Sep 17 00:00:00 2001
 From: Dandan Wu <wudandan@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v5 21/31] ntfs: report directory lookup and metadata

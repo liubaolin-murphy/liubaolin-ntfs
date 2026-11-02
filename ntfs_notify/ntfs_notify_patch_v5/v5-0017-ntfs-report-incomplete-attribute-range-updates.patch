@@ -1,4 +1,4 @@
-From 0233ea78e0d8c12631aeb554987006703cd87a07 Mon Sep 17 00:00:00 2001
+From 9a322f744d048cb40ae41fd5f68455332265debb Mon Sep 17 00:00:00 2001
 From: Dandan Wu <wudandan@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v5 17/31] ntfs: report incomplete attribute range updates
@@ -23,17 +23,14 @@ ENOMEM before any mutation unreported; do not change rollback behavior.
 
 Signed-off-by: Dandan Wu <wudandan@kylinos.cn>
 ---
-
-
-Range runlist validation:
-- Use the real insert, collapse and punch-hole helpers with malformed
-  terminators and gaps. Six cases return EINVAL without reporting
-  before the fix, and return/report EUCLEAN after it.
-- Three additional cases reproduce mutation before ENOMEM during a run
-  split or either merge; each unfinished update is now reported.
-- All 30 cases pass with ASan/UBSan, including valid operations,
-  allocation failure and invalid ranges; allocation tracking balances.
-- Userspace dependencies are controlled; no kernel hooks are included.
+Validation:
+- Thirty cases use the real insert, collapse and punch-hole helpers,
+  covering malformed terminators and gaps, valid operations, allocation
+  failures and invalid ranges.
+- Malformed runlists return and report EUCLEAN. Three cases verify
+  reporting of mutation before ENOMEM during a split or either merge.
+- All pass under ASan/UBSan with balanced allocation tracking in an
+  extracted-source userspace harness with controlled dependencies.
 
  fs/ntfs/attrib.c  | 84 +++++++++++++++++++++++++++++++++++++++--------
  fs/ntfs/runlist.c |  7 +++-
