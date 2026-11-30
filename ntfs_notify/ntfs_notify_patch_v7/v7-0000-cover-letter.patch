@@ -103,6 +103,9 @@ Validation on the refreshed base:
 - Runtime configurations enable non-strict KCSAN and lockdep. No KCSAN
   or lockdep diagnostics were detected in the checked runtime logs.
 
+The v7 patches are available at:
+https://github.com/liubaolin-murphy/liubaolin-ntfs/tree/main/ntfs_notify/ntfs_notify_patch_v7
+
 Thanks to Hyunchul and Namjae for reviewing the earlier versions.
 
 Baolin Liu (10):
