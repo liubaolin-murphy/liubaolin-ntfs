@@ -1,0 +1,81 @@
+From 54f997145f5c9722648e28b7a73b565f7c5de0c1 Mon Sep 17 00:00:00 2001
+From: Xuewen Wang <wangxuewen@kylinos.cn>
+Date: Wed, 14 Oct 2026 07:39:10 +0800
+Subject: [PATCH v7 02/31] ntfs: preserve compressed I/O preparation errors
+
+Compressed reads discard compression-buffer allocation and runlist mapping
+errors at cleanup, returning EIO instead. Compressed writes also replace
+mapping-pairs update errors with EIO.
+
+Save allocation and mapping results before cleanup and return the original
+errno. Keep EIO for an invalid runlist result with no more specific error,
+and preserve the result of updating mapping pairs after compressed writes.
+
+Reviewed-by: Baolin Liu <liubaolin@kylinos.cn>
+Signed-off-by: Xuewen Wang <wangxuewen@kylinos.cn>
+---
+Changes in v7:
+Rebase onto ntfs-next f674e4b6c315; retain the v6 logical change.
+
+ fs/ntfs/compress.c | 14 ++++++++------
+ 1 file changed, 8 insertions(+), 6 deletions(-)
+
+diff --git a/fs/ntfs/compress.c b/fs/ntfs/compress.c
+index 82c7c7d29073..6a393e7fc1dd 100644
+--- a/fs/ntfs/compress.c
++++ b/fs/ntfs/compress.c
+@@ -585,11 +585,13 @@ int ntfs_read_compressed_block(struct folio *folio)
+ 	nr_cbs--;
+ 
+ 	mutex_lock(&ntfs_cb_lock);
+-	if (!ntfs_compression_buffer)
+-		if (allocate_compression_buffers()) {
++	if (!ntfs_compression_buffer) {
++		err = allocate_compression_buffers();
++		if (err) {
+ 			mutex_unlock(&ntfs_cb_lock);
+ 			goto err_out;
+ 		}
++	}
+ 
+ 
+ 	cb = ntfs_compression_buffer;
+@@ -633,7 +635,8 @@ int ntfs_read_compressed_block(struct folio *folio)
+ 			 * duration.
+ 			 */
+ 			up_read(&ni->runlist.lock);
+-			if (!ntfs_map_runlist(ni, vcn))
++			err = ntfs_map_runlist(ni, vcn);
++			if (!err)
+ 				goto lock_retry_remap;
+ 			mutex_unlock(&ntfs_cb_lock);
+ 			goto map_rl_err;
+@@ -839,6 +842,7 @@ int ntfs_read_compressed_block(struct folio *folio)
+ 	goto err_out;
+ 
+ rl_err:
++	err = -EIO;
+ 	up_read(&ni->runlist.lock);
+ 	ntfs_error(vol->sb, "ntfs_rl_vcn_to_lcn() failed. Cannot read compression block.");
+ 	goto err_out;
+@@ -859,7 +863,7 @@ int ntfs_read_compressed_block(struct folio *folio)
+ 	}
+ 	kfree(pages);
+ 	kfree(completed_pages);
+-	return -EIO;
++	return err;
+ }
+ 
+ /*
+@@ -1452,8 +1456,6 @@ static int ntfs_write_cb(struct ntfs_inode *ni, loff_t pos, struct page **pages,
+ 
+ 	err = ntfs_attr_update_mapping_pairs_locked(ni, 0, ni);
+ 	up_write(&ni->runlist.lock);
+-	if (err)
+-		err = -EIO;
+ 	goto out;
+ 
+ free_rlc:
+-- 
+2.51.0
+
