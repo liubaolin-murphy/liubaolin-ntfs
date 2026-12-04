@@ -17,7 +17,7 @@ operations retain their return semantics; independent recovery failures
 can report a different errno from the initiating operation.
 
 Based on ntfs-next commit 660cb7022966 ("ntfs: map a read past the end
-of the runlist as a hole"), updated locally on December 4, 2026.
+of the runlist as a hole").
 
 Changes in this refreshed v7:
 - Rebase onto the updated ntfs-next, preserving the upstream short-write,
