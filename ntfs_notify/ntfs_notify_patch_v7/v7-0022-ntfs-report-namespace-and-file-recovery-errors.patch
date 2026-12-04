@@ -1,5 +1,5 @@
-From 23d6963f725837ab11f25166d31077b7160b405f Mon Sep 17 00:00:00 2001
-From: Dandan Wu <wudandan@kylinos.cn>
+From 1beb19417be02dd522d8b9f84238b86bcd87d457 Mon Sep 17 00:00:00 2001
+From: Xuewen Wang <wangxuewen@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v7 22/31] ntfs: report namespace and file recovery errors
 
@@ -25,7 +25,7 @@ restoration after releasing the invalidate lock, without repeating
 corruption already reported by the size setters or truncate path.
 
 Reviewed-by: Baolin Liu <liubaolin@kylinos.cn>
-Signed-off-by: Dandan Wu <wudandan@kylinos.cn>
+Signed-off-by: Xuewen Wang <wangxuewen@kylinos.cn>
 ---
 Changes in v7:
 Adapt creation cleanup for the new EA, reparse and attribute-list

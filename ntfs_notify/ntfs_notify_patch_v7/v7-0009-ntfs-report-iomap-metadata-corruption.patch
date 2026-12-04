@@ -1,5 +1,5 @@
-From 2199cc03f7764d3e419dbd9fadd5373c3fda73e5 Mon Sep 17 00:00:00 2001
-From: Dandan Wu <wudandan@kylinos.cn>
+From 80b6f7289776d4964df7fdc2413440d903dda002 Mon Sep 17 00:00:00 2001
+From: Xuewen Wang <wangxuewen@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v7 09/31] ntfs: report iomap metadata corruption
 
@@ -11,7 +11,7 @@ Keep sparse holes, ordinary EOF and partial-I/O semantics distinct from
 corruption. The preceding read_folio fix preserves synchronous errors.
 
 Reviewed-by: Baolin Liu <liubaolin@kylinos.cn>
-Signed-off-by: Dandan Wu <wudandan@kylinos.cn>
+Signed-off-by: Xuewen Wang <wangxuewen@kylinos.cn>
 ---
 Changes in v7:
 Rebase onto ntfs-next 660cb7022966; retain the v6 logical change.

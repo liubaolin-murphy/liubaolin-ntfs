@@ -1,4 +1,4 @@
-From ff7b6d8aed7af8e7e70e19cc000b5008b1bdc511 Mon Sep 17 00:00:00 2001
+From cd161be593b787286fed09617eb81c7b22385ad3 Mon Sep 17 00:00:00 2001
 From: Dandan Wu <wudandan@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v7 15/31] ntfs: report attribute resize and relocation

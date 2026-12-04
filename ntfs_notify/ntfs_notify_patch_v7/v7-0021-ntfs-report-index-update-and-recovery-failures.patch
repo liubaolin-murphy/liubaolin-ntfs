@@ -1,4 +1,4 @@
-From 78d5145b67a8e673ab8b957f8012f24d57dd6fc9 Mon Sep 17 00:00:00 2001
+From a0c07568553d5a072bd51f11e75d552d783ffc27 Mon Sep 17 00:00:00 2001
 From: Dandan Wu <wudandan@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v7 21/31] ntfs: report index update and recovery failures

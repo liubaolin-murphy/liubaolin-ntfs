@@ -1,4 +1,4 @@
-From dbdd6b9d6ce3e14962d0135a40bcfcd4e04c6419 Mon Sep 17 00:00:00 2001
+From 5a6d5857ec3b4c47c848d46bb1d4a921e150d2fb Mon Sep 17 00:00:00 2001
 From: Xuewen Wang <wangxuewen@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v7 28/31] ntfs: report named stream metadata and recovery

@@ -1,4 +1,4 @@
-From 1e2ad292ca1e2dcb1646a3fa3eb91f42272ab2e4 Mon Sep 17 00:00:00 2001
+From 204aa44dbae594839fb6b678c4b24acdd381242f Mon Sep 17 00:00:00 2001
 From: Xuewen Wang <wangxuewen@kylinos.cn>
 Date: Fri, 4 Dec 2026 10:59:44 +0800
 Subject: [PATCH v7 00/31] Report NTFS metadata errors and shutdown through FAN_FS_ERROR
@@ -124,22 +124,19 @@ https://github.com/liubaolin-murphy/liubaolin-ntfs/tree/main/ntfs_notify/ntfs_no
 
 Thanks to Hyunchul and Namjae for reviewing the earlier versions.
 
-Baolin Liu (10):
+Baolin Liu (8):
   ntfs: add filesystem metadata error reporting helpers
   ntfs: report runlist and cluster allocation metadata errors
   ntfs: report attribute lookup and validation errors
   ntfs: report attribute list update and recovery failures
-  ntfs: report attribute conversion and mapping update failures
-  ntfs: report inode metadata and eviction cleanup errors
   ntfs: report MFT record validation and lifecycle errors
   ntfs: report MFT bitmap and data growth recovery failures
   ntfs: report MFT writeback errors to fsnotify
   ntfs: report each shutdown transition once
 
-Dandan Wu (11):
+Dandan Wu (9):
   ntfs: report required system file and volume metadata errors
   ntfs: report logfile metadata and emptying errors
-  ntfs: report iomap metadata corruption
   ntfs: report LZNT1 and WOF compressed stream errors
   ntfs: report attribute resize and relocation recovery failures
   ntfs: report incomplete attribute range updates
@@ -147,14 +144,17 @@ Dandan Wu (11):
   ntfs: preserve and report index traversal errors
   ntfs: report directory lookup and metadata corruption
   ntfs: report index update and recovery failures
-  ntfs: report namespace and file recovery errors
 
-Xuewen Wang (10):
+Xuewen Wang (14):
   ntfs: preserve synchronous buffered read errors
   ntfs: preserve compressed I/O preparation errors
   ntfs: retain directory iteration state after errors
   ntfs: report boot geometry and MFT bootstrap errors
+  ntfs: report iomap metadata corruption
   ntfs: report attribute record update and cleanup failures
+  ntfs: report attribute conversion and mapping update failures
+  ntfs: report inode metadata and eviction cleanup errors
+  ntfs: report namespace and file recovery errors
   ntfs: report export parent reconstruction errors
   ntfs: report EA metadata and restoration errors
   ntfs: report named stream metadata and recovery errors

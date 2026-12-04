@@ -1,5 +1,5 @@
-From 8abecac6e6f69efc687435a13f1afb6247dcd868 Mon Sep 17 00:00:00 2001
-From: Baolin Liu <liubaolin@kylinos.cn>
+From 48336bd9820c65582eaf4a1e10858f77999da887 Mon Sep 17 00:00:00 2001
+From: Xuewen Wang <wangxuewen@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v7 17/31] ntfs: report inode metadata and eviction cleanup
  errors
@@ -27,7 +27,7 @@ corruption, including FILE_NAME checks for extended system files.
 
 Pass report ownership through both checks for extended system files.
 
-Signed-off-by: Baolin Liu <liubaolin@kylinos.cn>
+Signed-off-by: Xuewen Wang <wangxuewen@kylinos.cn>
 ---
 Changes in v7:
 Remove obsolete metadata signal-error handling. Avoid repeating lookup

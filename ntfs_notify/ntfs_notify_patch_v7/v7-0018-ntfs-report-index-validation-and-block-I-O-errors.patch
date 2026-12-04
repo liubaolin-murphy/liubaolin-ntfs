@@ -1,4 +1,4 @@
-From be68f2c87dc62397c4469b78eefb8ea630cf0a8d Mon Sep 17 00:00:00 2001
+From d3d471354e84c8a1976e434a5e2439d1c7918acb Mon Sep 17 00:00:00 2001
 From: Dandan Wu <wudandan@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v7 18/31] ntfs: report index validation and block I/O errors

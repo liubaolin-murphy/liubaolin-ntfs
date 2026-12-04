@@ -1,4 +1,4 @@
-From 256594ee7fc5d131299ee0a426732959e48364a6 Mon Sep 17 00:00:00 2001
+From cb4dd5c11e5b8bbe309cecc7971f841ffcc180d7 Mon Sep 17 00:00:00 2001
 From: Baolin Liu <liubaolin@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v7 30/31] ntfs: report each shutdown transition once

@@ -1,4 +1,4 @@
-From 316857607d84b7733a060bfdb386b3e4dc47d6f5 Mon Sep 17 00:00:00 2001
+From 699c1531a684bd3064c90a571b47bc2aadb9e8a3 Mon Sep 17 00:00:00 2001
 From: Dandan Wu <wudandan@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v7 10/31] ntfs: report LZNT1 and WOF compressed stream errors

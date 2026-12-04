@@ -1,4 +1,4 @@
-From 08781a49417c8d88e8200c90b36d295a7e600e7f Mon Sep 17 00:00:00 2001
+From a4ddde4a7d0eec2ed349a75556b00bbe4d689022 Mon Sep 17 00:00:00 2001
 From: Xuewen Wang <wangxuewen@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v7 23/31] ntfs: report export parent reconstruction errors
