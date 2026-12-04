@@ -1,4 +1,4 @@
-From 8c1eb3177269bf6b0a8c371dbacdbd57c111025e Mon Sep 17 00:00:00 2001
+From 1660791940956f9f9da1a22574313e648b98866b Mon Sep 17 00:00:00 2001
 From: Xuewen Wang <wangxuewen@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v7 27/31] ntfs: report EA metadata and restoration errors
@@ -191,7 +191,7 @@ index 08a053be3e30..ac67fbf58c5c 100644
  			NVolSetShutdown(ni->vol);
  			ntfs_error(inode->i_sb,
  				   "Failed to restore EAs of inode 0x%llx (%d, %d); shutting down.",
-@@ -389,6 +407,11 @@ static int ntfs_set_ea(struct inode *inode, const char *name, size_t name_len,
+@@ -389,6 +407,11 @@ out:
  	kvfree(old_ea);
  	kvfree(old_info);
  	return err;
@@ -297,7 +297,7 @@ index 08a053be3e30..ac67fbf58c5c 100644
  }
  
  // clang-format off
-@@ -673,6 +704,7 @@ static int ntfs_getxattr(const struct xattr_handler *handler,
+@@ -673,6 +704,7 @@ out:
  
  static int ntfs_new_attr_flags(struct ntfs_inode *ni, __le32 fattr)
  {
@@ -336,7 +336,7 @@ index 08a053be3e30..ac67fbf58c5c 100644
  		ntfs_debug("Failed to get size for mapping pairs array, error code %i.\n", err);
  		goto err_out;
  	}
-@@ -883,6 +921,8 @@ static int ntfs_new_attr_flags(struct ntfs_inode *ni, __le32 fattr)
+@@ -883,6 +921,8 @@ err_out:
  	if (ctx)
  		ntfs_attr_put_search_ctx(ctx);
  	unmap_mft_record(ni);
@@ -380,7 +380,7 @@ index 08a053be3e30..ac67fbf58c5c 100644
  				goto out_unlock;
  			}
  		} else if (old_len != -ENODATA) {
-@@ -1169,12 +1217,9 @@ static noinline int ntfs_set_acl_ex(const struct mnt_idmap *idmap,
+@@ -1169,12 +1217,9 @@ out_unlock:
  							XATTR_REPLACE, NULL);
  				}
  				if (undo_err) {
@@ -397,10 +397,10 @@ index 08a053be3e30..ac67fbf58c5c 100644
  						   "Failed to undo the ACL xattr: %d",
  						   undo_err);
 diff --git a/fs/ntfs/inode.c b/fs/ntfs/inode.c
-index 746aadb01651..e89a37a2c832 100644
+index 9f4c88c83610..4df0b36070b0 100644
 --- a/fs/ntfs/inode.c
 +++ b/fs/ntfs/inode.c
-@@ -977,8 +977,10 @@ static int ntfs_read_locked_inode(struct inode *vi)
+@@ -977,8 +977,10 @@ skip_attr_list_load:
  		NInoSetHasEA(ni);
  		ntfs_ea_get_wsl_inode(vi, &dev, flags, &has_lxmod);
  		err = ntfs_ea_get_linuxflags(vi);

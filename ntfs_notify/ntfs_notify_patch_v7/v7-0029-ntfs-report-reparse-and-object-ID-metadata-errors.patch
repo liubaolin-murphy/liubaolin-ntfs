@@ -1,4 +1,4 @@
-From 0d1c78ae502c0d7dc03e60b487c1823e6f658ff9 Mon Sep 17 00:00:00 2001
+From 5d0cd3d2251d5be2e1b9aeea939f8f869b590cc2 Mon Sep 17 00:00:00 2001
 From: Xuewen Wang <wangxuewen@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v7 29/31] ntfs: report reparse and object ID metadata errors
@@ -34,10 +34,10 @@ missing required reparse attributes and local validation failures.
  3 files changed, 126 insertions(+), 33 deletions(-)
 
 diff --git a/fs/ntfs/inode.c b/fs/ntfs/inode.c
-index e89a37a2c832..49e6d313badb 100644
+index 4df0b36070b0..32ac5ef95e6f 100644
 --- a/fs/ntfs/inode.c
 +++ b/fs/ntfs/inode.c
-@@ -990,8 +990,10 @@ static int ntfs_read_locked_inode(struct inode *vi)
+@@ -999,8 +999,10 @@ skip_attr_list_load:
  		unsigned int mode;
  
  		err = ntfs_parse_reparse(ni, &mode);
@@ -103,7 +103,7 @@ index 89002c3759df..557c58fc6d11 100644
  
  	xo = ntfs_index_ctx_get(NTFS_I(vi), objid_index_name, 2);
  	if (!xo)
-@@ -99,22 +109,38 @@ static struct ntfs_index_context *open_object_id_index(struct ntfs_volume *vol)
+@@ -99,22 +109,38 @@ put_dir_vi:
   */
  static int remove_object_id_index(struct ntfs_inode *ni, struct ntfs_index_context *xo)
  {

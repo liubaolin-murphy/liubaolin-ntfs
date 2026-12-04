@@ -1,4 +1,4 @@
-From 8fd00d6bea7b91f0f05e5671433f6d178a27b804 Mon Sep 17 00:00:00 2001
+From ff7b6d8aed7af8e7e70e19cc000b5008b1bdc511 Mon Sep 17 00:00:00 2001
 From: Dandan Wu <wudandan@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v7 15/31] ntfs: report attribute resize and relocation
@@ -29,10 +29,10 @@ retain ENOMEM reporting when the size update is incomplete.
  3 files changed, 118 insertions(+), 33 deletions(-)
 
 diff --git a/fs/ntfs/attrib.c b/fs/ntfs/attrib.c
-index e86f82089ed7..cb43725fe809 100644
+index 0bea77144b6d..86c56575c546 100644
 --- a/fs/ntfs/attrib.c
 +++ b/fs/ntfs/attrib.c
-@@ -4202,6 +4202,9 @@ static int __ntfs_attr_update_mapping_pairs(struct ntfs_inode *ni,
+@@ -4246,6 +4246,9 @@ retry:
  			 * attributes and try again.
  			 */
  			if (ni->type == AT_ATTRIBUTE_LIST) {
@@ -42,7 +42,7 @@ index e86f82089ed7..cb43725fe809 100644
  				ntfs_attr_put_search_ctx(ctx);
  				ctx = NULL;
  				if (locked_ni == ni || defer_attrlist) {
-@@ -4209,12 +4212,19 @@ static int __ntfs_attr_update_mapping_pairs(struct ntfs_inode *ni,
+@@ -4253,12 +4256,19 @@ retry:
  					goto put_err_out;
  				}
  				err = ntfs_inode_free_space(base_ni, mp_size -
@@ -68,7 +68,7 @@ index e86f82089ed7..cb43725fe809 100644
  				goto retry;
  			}
  
-@@ -4266,10 +4276,16 @@ static int __ntfs_attr_update_mapping_pairs(struct ntfs_inode *ni,
+@@ -4310,10 +4320,16 @@ retry:
  		mark_mft_record_dirty(ctx->ntfs_ino);
  		if ((ctx->ntfs_ino->nr_extents == -1 || NInoAttrList(ctx->ntfs_ino)) &&
  		    ctx->attr->type != AT_ATTRIBUTE_LIST) {
@@ -87,7 +87,7 @@ index e86f82089ed7..cb43725fe809 100644
  		}
  
  		/*
-@@ -4621,6 +4637,7 @@ static int ntfs_non_resident_attr_shrink(struct ntfs_inode *ni,
+@@ -4665,6 +4681,7 @@ static int ntfs_non_resident_attr_shrink(struct ntfs_inode *ni,
  					struct ntfs_inode *locked_ni,
  					bool pagecache_truncated)
  {
@@ -95,7 +95,7 @@ index e86f82089ed7..cb43725fe809 100644
  	struct ntfs_volume *vol;
  	struct ntfs_attr_search_ctx *ctx;
  	s64 first_free_vcn;
-@@ -4628,6 +4645,7 @@ static int ntfs_non_resident_attr_shrink(struct ntfs_inode *ni,
+@@ -4672,6 +4689,7 @@ static int ntfs_non_resident_attr_shrink(struct ntfs_inode *ni,
  	int err;
  	struct ntfs_inode *base_ni;
  	bool runlist_locked = locked_ni == ni;
@@ -103,7 +103,7 @@ index e86f82089ed7..cb43725fe809 100644
  
  	ntfs_debug("Inode 0x%llx attr 0x%x new size %lld\n",
  		(unsigned long long)ni->mft_no, ni->type, (long long)newsize);
-@@ -4705,7 +4723,9 @@ static int ntfs_non_resident_attr_shrink(struct ntfs_inode *ni,
+@@ -4749,7 +4767,9 @@ static int ntfs_non_resident_attr_shrink(struct ntfs_inode *ni,
  		ntfs_attr_put_search_ctx(ctx);
  
  		/* Truncate the runlist itself. */
@@ -114,7 +114,7 @@ index e86f82089ed7..cb43725fe809 100644
  			/*
  			 * Failed to truncate the runlist, so just throw it
  			 * away, it will be mapped afresh on next use.
-@@ -4733,24 +4753,35 @@ static int ntfs_non_resident_attr_shrink(struct ntfs_inode *ni,
+@@ -4777,24 +4797,35 @@ static int ntfs_non_resident_attr_shrink(struct ntfs_inode *ni,
  		err = ntfs_attr_update_mapping_pairs_locked(ni, 0, ni);
  		if (err) {
  			ntfs_debug("Eeek! Mapping pairs update failed. Leaving inconstant metadata. Run chkdsk.\n");
@@ -153,7 +153,7 @@ index e86f82089ed7..cb43725fe809 100644
  		ntfs_debug("Eeek! Lookup of first attribute extent failed. Leaving inconstant metadata.\n");
  		goto put_err_out;
  	}
-@@ -4799,11 +4830,14 @@ static int ntfs_non_resident_attr_shrink(struct ntfs_inode *ni,
+@@ -4843,11 +4874,14 @@ static int ntfs_non_resident_attr_shrink(struct ntfs_inode *ni,
  	return 0;
  put_err_out:
  	ntfs_attr_put_search_ctx(ctx);
@@ -169,7 +169,7 @@ index e86f82089ed7..cb43725fe809 100644
  	return err;
  }
  
-@@ -4822,6 +4856,7 @@ static int ntfs_non_resident_attr_expand(struct ntfs_inode *ni, const s64 newsiz
+@@ -4866,6 +4900,7 @@ static int ntfs_non_resident_attr_expand(struct ntfs_inode *ni, const s64 newsiz
  		const s64 prealloc_size, unsigned int holes,
  		struct ntfs_inode *locked_ni)
  {
@@ -177,7 +177,7 @@ index e86f82089ed7..cb43725fe809 100644
  	s64 lcn_seek_from;
  	s64 first_free_vcn;
  	struct ntfs_volume *vol;
-@@ -5000,7 +5035,9 @@ static int ntfs_non_resident_attr_expand(struct ntfs_inode *ni, const s64 newsiz
+@@ -5044,7 +5079,9 @@ static int ntfs_non_resident_attr_expand(struct ntfs_inode *ni, const s64 newsiz
  				 rl->length != first_free_vcn -
  					ntfs_bytes_to_cluster(vol, ni->allocated_size) ||
  				 rl[1].length)) {
@@ -188,7 +188,7 @@ index e86f82089ed7..cb43725fe809 100644
  				kvfree(rl);
  				rl = ntfs_cluster_alloc(vol,
  						ntfs_bytes_to_cluster(vol,
-@@ -5021,11 +5058,19 @@ static int ntfs_non_resident_attr_expand(struct ntfs_inode *ni, const s64 newsiz
+@@ -5065,11 +5102,19 @@ static int ntfs_non_resident_attr_expand(struct ntfs_inode *ni, const s64 newsiz
  			/* Append new clusters to attribute runlist. */
  			rln = ntfs_runlists_merge(&ni->runlist, rl, 0, &new_rl_count);
  			if (IS_ERR(rln)) {
@@ -210,7 +210,7 @@ index e86f82089ed7..cb43725fe809 100644
  				goto unlock_runlist;
  			}
  			ni->runlist.rl = rln;
-@@ -5071,8 +5116,10 @@ static int ntfs_non_resident_attr_expand(struct ntfs_inode *ni, const s64 newsiz
+@@ -5115,8 +5160,10 @@ static int ntfs_non_resident_attr_expand(struct ntfs_inode *ni, const s64 newsiz
  	err = ntfs_attr_lookup(ni->type, ni->name, ni->name_len,
  			       CASE_SENSITIVE, 0, NULL, 0, ctx);
  	if (err) {
@@ -223,7 +223,7 @@ index e86f82089ed7..cb43725fe809 100644
  		if (ni->allocated_size != org_alloc_size)
  			goto rollback;
  		goto put_err_out;
-@@ -5096,8 +5143,10 @@ static int ntfs_non_resident_attr_expand(struct ntfs_inode *ni, const s64 newsiz
+@@ -5140,8 +5187,10 @@ rollback_locked:
  	/* Free allocated clusters. */
  	freed = ntfs_cluster_free(ni, ntfs_bytes_to_cluster(vol, org_alloc_size),
  				  -1, ctx);
@@ -235,7 +235,7 @@ index e86f82089ed7..cb43725fe809 100644
  
  	/*
  	 * Now, truncate the runlist itself.  Restore allocated_size before
-@@ -5119,10 +5168,14 @@ static int ntfs_non_resident_attr_expand(struct ntfs_inode *ni, const s64 newsiz
+@@ -5163,10 +5212,14 @@ rollback_locked:
  		kvfree(ni->runlist.rl);
  		ni->runlist.rl = NULL;
  		ntfs_error(sb, "Couldn't truncate runlist. Rollback failed");
@@ -251,7 +251,7 @@ index e86f82089ed7..cb43725fe809 100644
  
  		if (NInoSparse(ni) || NInoCompressed(ni)) {
  			ni->itype.compressed.size =  org_compressed_size;
-@@ -5134,14 +5187,17 @@ static int ntfs_non_resident_attr_expand(struct ntfs_inode *ni, const s64 newsiz
+@@ -5178,14 +5231,17 @@ rollback_locked:
  		up_write(&ni->runlist.lock);
  	if (ctx)
  		ntfs_attr_put_search_ctx(ctx);
@@ -271,7 +271,7 @@ index e86f82089ed7..cb43725fe809 100644
  	return err;
  }
  
-@@ -5162,6 +5218,7 @@ static int ntfs_resident_attr_resize(struct ntfs_inode *attr_ni, const s64 newsi
+@@ -5206,6 +5262,7 @@ static int ntfs_resident_attr_resize(struct ntfs_inode *attr_ni, const s64 newsi
  	struct super_block *sb = vol->sb;
  	int err = -EIO;
  	struct ntfs_inode *base_ni, *ext_ni = NULL;
@@ -279,7 +279,7 @@ index e86f82089ed7..cb43725fe809 100644
  
  attr_resize_again:
  	ntfs_debug("Inode 0x%llx attr 0x%x new size %lld\n",
-@@ -5183,6 +5240,11 @@ static int ntfs_resident_attr_resize(struct ntfs_inode *attr_ni, const s64 newsi
+@@ -5227,6 +5284,11 @@ attr_resize_again:
  	err = ntfs_attr_lookup(attr_ni->type, attr_ni->name, attr_ni->name_len,
  			CASE_SENSITIVE, 0, NULL, 0, ctx);
  	if (err) {
@@ -291,7 +291,7 @@ index e86f82089ed7..cb43725fe809 100644
  		ntfs_error(sb, "ntfs_attr_lookup failed");
  		goto put_err_out;
  	}
-@@ -5335,6 +5397,10 @@ static int ntfs_resident_attr_resize(struct ntfs_inode *attr_ni, const s64 newsi
+@@ -5379,6 +5441,10 @@ attr_resize_again:
  			continue;
  		}
  		if (IS_ERR(tvi)) {
@@ -302,7 +302,7 @@ index e86f82089ed7..cb43725fe809 100644
  			ntfs_error(sb, "Couldn't open attribute");
  			continue;
  		}
-@@ -5373,16 +5439,22 @@ static int ntfs_resident_attr_resize(struct ntfs_inode *attr_ni, const s64 newsi
+@@ -5417,16 +5483,22 @@ attr_resize_again:
  				return err;
  		}
  
@@ -329,7 +329,7 @@ index e86f82089ed7..cb43725fe809 100644
  		goto attr_resize_again;
  	}
  
-@@ -5396,6 +5468,11 @@ static int ntfs_resident_attr_resize(struct ntfs_inode *attr_ni, const s64 newsi
+@@ -5440,6 +5512,11 @@ attr_resize_again:
  	err = ntfs_attr_lookup(attr_ni->type, attr_ni->name, attr_ni->name_len,
  			CASE_SENSITIVE, 0, NULL, 0, ctx);
  	if (err) {
@@ -341,7 +341,7 @@ index e86f82089ed7..cb43725fe809 100644
  		ntfs_error(sb, "%s: Attribute lookup failed 2", __func__);
  		goto put_err_out;
  	}
-@@ -5432,13 +5509,16 @@ static int ntfs_resident_attr_resize(struct ntfs_inode *attr_ni, const s64 newsi
+@@ -5476,13 +5553,16 @@ attr_resize_again:
  	err = ntfs_attr_record_move_to(ctx, ext_ni);
  	if (err) {
  		ntfs_error(sb, "Couldn't move attribute to new MFT record");
@@ -362,10 +362,10 @@ index e86f82089ed7..cb43725fe809 100644
  	ntfs_attr_put_search_ctx(ctx);
  	/* Try to perform resize once again. */
 diff --git a/fs/ntfs/inode.c b/fs/ntfs/inode.c
-index aecb6134aa76..2769a81a30d8 100644
+index 338487675031..ab18aeea5654 100644
 --- a/fs/ntfs/inode.c
 +++ b/fs/ntfs/inode.c
-@@ -3354,7 +3354,7 @@ int ntfs_inode_add_attrlist(struct ntfs_inode *ni)
+@@ -3365,7 +3365,7 @@ int ntfs_inode_add_attrlist(struct ntfs_inode *ni)
  	/* Free space if there is not enough it for $ATTRIBUTE_LIST. */
  	if (le32_to_cpu(ni_mrec->bytes_allocated) -
  			le32_to_cpu(ni_mrec->bytes_in_use) < attr_al_len) {
@@ -374,7 +374,7 @@ index aecb6134aa76..2769a81a30d8 100644
  			/* Failed to free space. */
  			err = -ENOSPC;
  			ntfs_error(ni->vol->sb, "Failed to free space for attrlist");
-@@ -3637,16 +3637,19 @@ static int ntfs_attr_position(__le32 type, struct ntfs_attr_search_ctx *ctx)
+@@ -3648,16 +3648,19 @@ static int ntfs_attr_position(__le32 type, struct ntfs_attr_search_ctx *ctx)
   * ntfs_inode_free_space - free space in the MFT record of inode
   * @ni:		ntfs inode in which MFT record free space
   * @size:	amount of space needed to free
@@ -395,7 +395,7 @@ index aecb6134aa76..2769a81a30d8 100644
  	if (!ni || size < 0)
  		return -EINVAL;
  	ntfs_debug("Entering for inode %llu, size %d\n", ni->mft_no, size);
-@@ -3654,7 +3657,7 @@ int ntfs_inode_free_space(struct ntfs_inode *ni, int size)
+@@ -3665,7 +3668,7 @@ int ntfs_inode_free_space(struct ntfs_inode *ni, int size)
  	sb = ni->vol->sb;
  	ni_mrec = map_mft_record(ni);
  	if (IS_ERR(ni_mrec))
@@ -404,7 +404,7 @@ index aecb6134aa76..2769a81a30d8 100644
  
  	freed = (le32_to_cpu(ni_mrec->bytes_allocated) -
  			le32_to_cpu(ni_mrec->bytes_in_use));
-@@ -3727,6 +3730,8 @@ int ntfs_inode_free_space(struct ntfs_inode *ni, int size)
+@@ -3738,6 +3741,8 @@ retry:
  			break;
  		}
  		freed += record_size;
@@ -414,10 +414,10 @@ index aecb6134aa76..2769a81a30d8 100644
  		/* Check whether we done. */
  		if (size <= freed) {
 diff --git a/fs/ntfs/inode.h b/fs/ntfs/inode.h
-index 3fcf5b761eab..0ab677210086 100644
+index aebccb8a1413..ae3a31981808 100644
 --- a/fs/ntfs/inode.h
 +++ b/fs/ntfs/inode.h
-@@ -373,7 +373,7 @@ int ntfs_inode_attach_all_extents(struct ntfs_inode *ni);
+@@ -376,7 +376,7 @@ int ntfs_inode_attach_all_extents(struct ntfs_inode *ni);
  int ntfs_inode_add_attrlist(struct ntfs_inode *ni);
  int ntfs_inode_free_empty_extents(struct ntfs_inode *ni);
  void ntfs_destroy_ext_inode(struct ntfs_inode *ni);

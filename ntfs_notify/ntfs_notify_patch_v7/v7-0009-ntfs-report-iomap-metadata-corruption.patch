@@ -1,4 +1,4 @@
-From e81a13810df8a7f91b8fd7dd871af3613ac804e3 Mon Sep 17 00:00:00 2001
+From 2199cc03f7764d3e419dbd9fadd5373c3fda73e5 Mon Sep 17 00:00:00 2001
 From: Dandan Wu <wudandan@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v7 09/31] ntfs: report iomap metadata corruption
@@ -14,13 +14,14 @@ Reviewed-by: Baolin Liu <liubaolin@kylinos.cn>
 Signed-off-by: Dandan Wu <wudandan@kylinos.cn>
 ---
 Changes in v7:
-Rebase onto ntfs-next f674e4b6c315; retain the v6 logical change.
+Rebase onto ntfs-next 660cb7022966; retain the v6 logical change.
+Preserve the upstream hole mapping at and beyond the runlist end.
 
  fs/ntfs/iomap.c | 56 ++++++++++++++++++++++++++++++++++++++-----------
  1 file changed, 44 insertions(+), 12 deletions(-)
 
 diff --git a/fs/ntfs/iomap.c b/fs/ntfs/iomap.c
-index ce916707f69b..438837318522 100644
+index 8124c5f62700..dfdac7d5a5a4 100644
 --- a/fs/ntfs/iomap.c
 +++ b/fs/ntfs/iomap.c
 @@ -102,8 +102,13 @@ static int ntfs_read_iomap_begin_resident(struct inode *inode, loff_t offset, lo
@@ -51,8 +52,8 @@ index ce916707f69b..438837318522 100644
 +		return -EFSCORRUPTED;
  	}
  
- 	if (rl_length && length > rl_length - vcn_ofs)
-@@ -375,6 +381,7 @@ static int ntfs_zero_range(struct inode *inode, loff_t offset, loff_t length)
+ 	/*
+@@ -380,6 +386,7 @@ static int ntfs_zero_range(struct inode *inode, loff_t offset, loff_t length)
  static int ntfs_write_simple_iomap_begin_non_resident(struct inode *inode, loff_t offset,
  						      loff_t length, struct iomap *iomap)
  {
@@ -60,7 +61,7 @@ index ce916707f69b..438837318522 100644
  	struct ntfs_inode *ni = NTFS_I(inode);
  	struct ntfs_inode *mrec_ni = ntfs_inode_is_named_stream(ni) ?
  			ntfs_base_inode(ni) : ni;
-@@ -397,7 +404,7 @@ static int ntfs_write_simple_iomap_begin_non_resident(struct inode *inode, loff_
+@@ -402,7 +409,7 @@ static int ntfs_write_simple_iomap_begin_non_resident(struct inode *inode, loff_
  		err = ntfs_map_runlist(ni, vcn);
  		if (err) {
  			mutex_unlock(&mrec_ni->mrec_lock);
@@ -69,7 +70,7 @@ index ce916707f69b..438837318522 100644
  		}
  		down_read(&ni->runlist.lock);
  		rl = ni->runlist.rl;
-@@ -409,9 +416,18 @@ static int ntfs_write_simple_iomap_begin_non_resident(struct inode *inode, loff_
+@@ -414,9 +421,18 @@ remap_rl:
  	/* Seek to element containing target vcn. */
  	rl = __ntfs_attr_find_vcn_nolock(&ni->runlist, vcn);
  	if (IS_ERR(rl)) {
@@ -89,7 +90,7 @@ index ce916707f69b..438837318522 100644
  	}
  	lcn = ntfs_rl_vcn_to_lcn(rl, vcn);
  
-@@ -430,19 +446,24 @@ static int ntfs_write_simple_iomap_begin_non_resident(struct inode *inode, loff_
+@@ -435,19 +451,24 @@ remap_rl:
  	 * extent over clusters that are allocated on disk but unknown to us.
  	 */
  	if (lcn == LCN_RL_NOT_MAPPED) {
@@ -116,7 +117,7 @@ index ce916707f69b..438837318522 100644
  	}
  
  	iomap->bdev = inode->i_sb->s_bdev;
-@@ -456,7 +477,7 @@ static int ntfs_write_simple_iomap_begin_non_resident(struct inode *inode, loff_
+@@ -461,7 +482,7 @@ remap_rl:
  				err = max_clu_count;
  				up_write(&ni->runlist.lock);
  				mutex_unlock(&mrec_ni->mrec_lock);
@@ -125,7 +126,7 @@ index ce916707f69b..438837318522 100644
  			}
  		}
  
-@@ -485,11 +506,16 @@ static int ntfs_write_simple_iomap_begin_non_resident(struct inode *inode, loff_
+@@ -490,11 +511,16 @@ remap_rl:
  			rl = ntfs_runlists_merge(&ni->runlist, rlc, 0,
  					&new_rl_count);
  			if (IS_ERR(rl)) {
@@ -143,7 +144,7 @@ index ce916707f69b..438837318522 100644
  			}
  
  			ni->runlist.rl = rl;
-@@ -544,7 +570,7 @@ static int ntfs_write_simple_iomap_begin_non_resident(struct inode *inode, loff_
+@@ -549,7 +575,7 @@ remap_rl:
  				err = 0;
  			if (err) {
  				ntfs_release_dirty_clusters(vol, max_clu_count);
@@ -152,7 +153,7 @@ index ce916707f69b..438837318522 100644
  			}
  		}
  	} else {
-@@ -561,7 +587,11 @@ static int ntfs_write_simple_iomap_begin_non_resident(struct inode *inode, loff_
+@@ -566,7 +592,11 @@ remap_rl:
  			iomap->length = length;
  	}
  
@@ -165,7 +166,7 @@ index ce916707f69b..438837318522 100644
  }
  
  #define NTFS_IOMAP_FLAGS_BEGIN		BIT(1)
-@@ -677,8 +707,10 @@ static int ntfs_write_iomap_begin_resident(struct inode *inode, loff_t offset,
+@@ -682,8 +712,10 @@ static int ntfs_write_iomap_begin_resident(struct inode *inode, loff_t offset,
  	err = ntfs_attr_lookup(ni->type, ni->name, ni->name_len,
  			CASE_SENSITIVE, 0, NULL, 0, ctx);
  	if (err) {

@@ -1,4 +1,4 @@
-From 67a736695fe4a8540068885e333911c933ec9bfe Mon Sep 17 00:00:00 2001
+From dbdd6b9d6ce3e14962d0135a40bcfcd4e04c6419 Mon Sep 17 00:00:00 2001
 From: Xuewen Wang <wangxuewen@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v7 28/31] ntfs: report named stream metadata and recovery
@@ -15,22 +15,33 @@ For rollback failures that trigger shutdown, report the cleanup errno
 and retain the EIO operation result. Preserve the existing ENOMEM
 exception, and keep ordinary missing streams silent.
 
+Report non-root directory self-references from locked stream lookups as
+corruption. Keep the root self-entry absent and unlocked revalidation
+silent.
+
 Reviewed-by: Baolin Liu <liubaolin@kylinos.cn>
 Signed-off-by: Xuewen Wang <wangxuewen@kylinos.cn>
 ---
 Changes in v7:
 Remove unreachable signal exceptions from metadata-only rollback.
 Preserve ENOMEM handling and interruptible named-stream payload I/O.
+Preserve the upstream self-reference guard. Report confirmed non-root
+self-references from locked lookups, while keeping the root exception and
+unlocked revalidation silent.
 
- fs/ntfs/named_stream.c | 45 +++++++++++++++++++++++++++++++-----------
+Validation:
+- QEMU: a non-root directory self-reference returns EUCLEAN and reports
+  once; the root self-entry returns ENOENT without an event.
+
+ fs/ntfs/named_stream.c | 56 +++++++++++++++++++++++++++++++-----------
  fs/ntfs/stream.h       |  2 +-
- 2 files changed, 34 insertions(+), 13 deletions(-)
+ 2 files changed, 42 insertions(+), 16 deletions(-)
 
 diff --git a/fs/ntfs/named_stream.c b/fs/ntfs/named_stream.c
-index b102baa6a52f..09bb5e119687 100644
+index 8d5c8a32741d..bf6a3e235899 100644
 --- a/fs/ntfs/named_stream.c
 +++ b/fs/ntfs/named_stream.c
-@@ -252,6 +252,7 @@ int ntfs_stream_path_check(struct ntfs_volume *vol,
+@@ -280,6 +280,7 @@ int ntfs_stream_path_check(struct ntfs_volume *vol,
   * @dir_ino: directory containing the base file or directory
   * @uname: UTF-16LE base name
   * @uname_len: Length of @uname in UTF-16 code units
@@ -38,7 +49,7 @@ index b102baa6a52f..09bb5e119687 100644
   *
   * Resolve the directory entry and verify its MFT reference before returning
   * the inode.
-@@ -259,8 +260,9 @@ int ntfs_stream_path_check(struct ntfs_volume *vol,
+@@ -287,8 +288,9 @@ int ntfs_stream_path_check(struct ntfs_volume *vol,
   * Return: Referenced inode on success, or ERR_PTR() on failure.
   */
  struct inode *ntfs_stream_lookup_inode_by_name(struct inode *dir_ino,
@@ -49,7 +60,7 @@ index b102baa6a52f..09bb5e119687 100644
  	struct ntfs_volume *vol = NTFS_SB(dir_ino->i_sb);
  	struct ntfs_name *name = NULL;
  	struct inode *inode;
-@@ -276,13 +278,24 @@ struct inode *ntfs_stream_lookup_inode_by_name(struct inode *dir_ino,
+@@ -304,19 +306,35 @@ struct inode *ntfs_stream_lookup_inode_by_name(struct inode *dir_ino,
  		return ERR_PTR(MREF_ERR(mref));
  
  	inode = ntfs_iget(vol->sb, MREF(mref));
@@ -70,6 +81,20 @@ index b102baa6a52f..09bb5e119687 100644
  		iput(inode);
 -		return ERR_PTR(-EIO);
 +		inode = ERR_PTR(dir_locked ? -EFSCORRUPTED : -EIO);
++		goto out;
+ 	}
+ 	if (inode == dir_ino) {
+ 		iput(inode);
+-		if (NTFS_I(dir_ino)->mft_no == FILE_root)
+-			return ERR_PTR(-ENOENT);
+-		return ERR_PTR(-EIO);
++		if (NTFS_I(dir_ino)->mft_no == FILE_root) {
++			inode = ERR_PTR(-ENOENT);
++		} else {
++			if (dir_locked)
++				report_err = -EFSCORRUPTED;
++			inode = ERR_PTR(dir_locked ? -EFSCORRUPTED : -EIO);
++		}
  	}
 +out:
 +	if (report_err)
@@ -77,7 +102,7 @@ index b102baa6a52f..09bb5e119687 100644
  	return inode;
  }
  
-@@ -333,7 +346,7 @@ static int ntfs_stream_d_revalidate(struct inode *dir,
+@@ -367,7 +385,7 @@ static int ntfs_stream_d_revalidate(struct inode *dir,
  			ni->vol->upcase_len))
  		goto out;
  
@@ -86,7 +111,7 @@ index b102baa6a52f..09bb5e119687 100644
  	if (IS_ERR(base_vi))
  		goto out;
  	if (NTFS_I(base_vi) != ni->ext.base_ntfs_ino) {
-@@ -441,7 +454,7 @@ struct dentry *ntfs_lookup_stream(struct inode *dir_ino,
+@@ -475,7 +493,7 @@ struct dentry *ntfs_lookup_stream(struct inode *dir_ino,
  	}
  
  	base_vi = ntfs_stream_lookup_inode_by_name(dir_ino, base_uname,
@@ -95,7 +120,7 @@ index b102baa6a52f..09bb5e119687 100644
  	kmem_cache_free(ntfs_name_cache, base_uname);
  	if (IS_ERR(base_vi)) {
  		err = PTR_ERR(base_vi);
-@@ -564,7 +577,7 @@ struct inode *ntfs_create_named_stream(const struct mnt_idmap *idmap,
+@@ -598,7 +616,7 @@ struct inode *ntfs_create_named_stream(const struct mnt_idmap *idmap,
  	bool stream_created = false;
  	int err, rollback_err;
  
@@ -104,7 +129,7 @@ index b102baa6a52f..09bb5e119687 100644
  	if (IS_ERR(base_vi))
  		return base_vi;
  	if (!S_ISREG(base_vi->i_mode) && !S_ISDIR(base_vi->i_mode)) {
-@@ -635,18 +648,21 @@ struct inode *ntfs_create_named_stream(const struct mnt_idmap *idmap,
+@@ -669,18 +687,21 @@ struct inode *ntfs_create_named_stream(const struct mnt_idmap *idmap,
  	else
  		err = PTR_ERR(stream_vi);
  	if (err) {
@@ -130,7 +155,7 @@ index b102baa6a52f..09bb5e119687 100644
  					NVolSetShutdown(base_ni->vol);
  					err = -EIO;
  				}
-@@ -698,7 +714,7 @@ int ntfs_unlink_named_stream(struct inode *dir, struct dentry *dentry)
+@@ -732,7 +753,7 @@ int ntfs_unlink_named_stream(struct inode *dir, struct dentry *dentry)
  	if (!path_result)
  		return -EINVAL;
  
@@ -139,7 +164,7 @@ index b102baa6a52f..09bb5e119687 100644
  	if (IS_ERR(base_vi)) {
  		err = PTR_ERR(base_vi);
  		goto out_free;
-@@ -1044,6 +1060,7 @@ static int ntfs_stream_finish_remove(struct inode *attr_vi)
+@@ -1078,6 +1099,7 @@ static int ntfs_stream_finish_remove(struct inode *attr_vi)
  		remove_inode_hash(attr_vi);
  	} else {
  		NInoSetBeingDeleted(attr_ni);
@@ -147,7 +172,7 @@ index b102baa6a52f..09bb5e119687 100644
  		remove_inode_hash(attr_vi);
  	}
  
-@@ -1279,6 +1296,10 @@ static int ntfs_stream_ioctl_get_inode(struct inode *base_vi, __le16 *sname,
+@@ -1315,6 +1337,10 @@ static int ntfs_stream_ioctl_get_inode(struct inode *base_vi, __le16 *sname,
  	attr_vi = ntfs_attr_iget(base_vi, AT_DATA, sname, sname_len);
  	if (IS_ERR(attr_vi)) {
  		err = PTR_ERR(attr_vi);
@@ -159,7 +184,7 @@ index b102baa6a52f..09bb5e119687 100644
  		goto out_unlock;
  	}
 diff --git a/fs/ntfs/stream.h b/fs/ntfs/stream.h
-index 76b6c9cca5cc..701283143a39 100644
+index 18b20e7d7ff4..2df6422d102f 100644
 --- a/fs/ntfs/stream.h
 +++ b/fs/ntfs/stream.h
 @@ -29,7 +29,7 @@ int ntfs_stream_path_names(struct ntfs_volume *vol,

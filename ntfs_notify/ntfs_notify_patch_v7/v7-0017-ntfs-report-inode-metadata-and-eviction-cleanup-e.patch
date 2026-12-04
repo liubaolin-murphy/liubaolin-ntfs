@@ -1,4 +1,4 @@
-From c480afea1996beb223353ad230d8e15b0d3ec1c3 Mon Sep 17 00:00:00 2001
+From 8abecac6e6f69efc687435a13f1afb6247dcd868 Mon Sep 17 00:00:00 2001
 From: Baolin Liu <liubaolin@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v7 17/31] ntfs: report inode metadata and eviction cleanup
@@ -25,6 +25,8 @@ MFT runlist reports to the block mapper for both base and extent records.
 Keep reports for missing required attributes and locally detected
 corruption, including FILE_NAME checks for extended system files.
 
+Pass report ownership through both checks for extended system files.
+
 Signed-off-by: Baolin Liu <liubaolin@kylinos.cn>
 ---
 Changes in v7:
@@ -49,13 +51,14 @@ Validation:
 - One-shot missing MFT runlist: fsync EUCLEAN, one report; healthy silent.
 - One-shot malformed nonresident DATA: fsync EUCLEAN, one report.
 - Missing required DATA reports once; healthy buffered writes are silent.
+Pass report ownership through the added early $Extend classification call.
 
  fs/ntfs/attrib.c |   4 +-
- fs/ntfs/inode.c  | 184 ++++++++++++++++++++++++++++++++++-------------
- 2 files changed, 137 insertions(+), 51 deletions(-)
+ fs/ntfs/inode.c  | 186 ++++++++++++++++++++++++++++++++++-------------
+ 2 files changed, 138 insertions(+), 52 deletions(-)
 
 diff --git a/fs/ntfs/attrib.c b/fs/ntfs/attrib.c
-index c86a42a58f83..8c486fd54c9a 100644
+index 9ab530d711a0..b8c6fff40349 100644
 --- a/fs/ntfs/attrib.c
 +++ b/fs/ntfs/attrib.c
 @@ -1185,8 +1185,8 @@ int load_attribute_list(struct ntfs_inode *base_ni, u8 *al_start, const s64 size
@@ -70,7 +73,7 @@ index c86a42a58f83..8c486fd54c9a 100644
  		ntfs_error(base_ni->vol->sb,
  			   "Failed to read attribute list, mft = %llu",
 diff --git a/fs/ntfs/inode.c b/fs/ntfs/inode.c
-index 2769a81a30d8..27c84e8b600a 100644
+index ab18aeea5654..9e700cdfb14c 100644
 --- a/fs/ntfs/inode.c
 +++ b/fs/ntfs/inode.c
 @@ -391,8 +391,10 @@ static int ntfs_non_resident_dealloc_clusters(struct ntfs_inode *ni)
@@ -172,7 +175,7 @@ index 2769a81a30d8..27c84e8b600a 100644
  		}
  		file_name_attr = (struct file_name_attr *)((u8 *)attr +
  				le16_to_cpu(attr->data.resident.value_offset));
-@@ -670,12 +684,14 @@ static int ntfs_is_extended_system_file(struct ntfs_attr_search_ctx *ctx)
+@@ -670,12 +684,14 @@ err_corrupt_attr:
  			return 1;	/* YES, it's an extended system file. */
  		}
  	}
@@ -214,7 +217,7 @@ index 2769a81a30d8..27c84e8b600a 100644
  				ntfs_error(vi->i_sb, "Failed to load attribute list attribute.");
  				goto unm_err_out;
  			}
-@@ -957,6 +977,7 @@ static int ntfs_read_locked_inode(struct inode *vi)
+@@ -957,12 +977,13 @@ skip_attr_list_load:
  		if (err)
  			goto unm_err_out;
  	} else if (err != -ENOENT) {
@@ -222,7 +225,14 @@ index 2769a81a30d8..27c84e8b600a 100644
  		goto unm_err_out;
  	}
  
-@@ -1010,6 +1031,7 @@ static int ntfs_read_locked_inode(struct inode *vi)
+ 	/* Classify $Extend children regardless of their data or index layout. */
+ 	if (ni->mft_no >= FILE_first_user) {
+-		err = ntfs_is_extended_system_file(ctx);
++		err = ntfs_is_extended_system_file(ctx, &vol_err);
+ 		if (err < 0)
+ 			goto unm_err_out;
+ 		if (err > 0)
+@@ -1019,6 +1040,7 @@ view_index_meta:
  		err = ntfs_attr_lookup(AT_INDEX_ROOT, name, name_len, CASE_SENSITIVE,
  				0, NULL, 0, ctx);
  		if (unlikely(err)) {
@@ -230,7 +240,7 @@ index 2769a81a30d8..27c84e8b600a 100644
  			if (err == -ENOENT)
  				ntfs_error(vi->i_sb, "$INDEX_ROOT attribute is missing.");
  			goto unm_err_out;
-@@ -1144,6 +1166,7 @@ static int ntfs_read_locked_inode(struct inode *vi)
+@@ -1153,6 +1175,7 @@ view_index_meta:
  			vi->i_size = ni->initialized_size =
  					ni->allocated_size = 0;
  			if (err != -ENOENT) {
@@ -238,7 +248,7 @@ index 2769a81a30d8..27c84e8b600a 100644
  				ntfs_error(vi->i_sb, "Failed to lookup $DATA attribute.");
  				goto unm_err_out;
  			}
-@@ -1162,7 +1185,7 @@ static int ntfs_read_locked_inode(struct inode *vi)
+@@ -1171,7 +1194,7 @@ view_index_meta:
  			 * name of this inode from the mft record as the name
  			 * contains the back reference to the parent directory.
  			 */
@@ -247,7 +257,7 @@ index 2769a81a30d8..27c84e8b600a 100644
  			if (extend_sys > 0) {
  				if (m->flags & MFT_RECORD_IS_VIEW_INDEX) {
  					if (extend_sys == 2) {
-@@ -1337,19 +1360,18 @@ static int ntfs_read_locked_inode(struct inode *vi)
+@@ -1348,19 +1371,18 @@ no_data_attr_special_case:
  	ntfs_debug("Done.");
  	return 0;
  unm_err_out:
@@ -271,7 +281,7 @@ index 2769a81a30d8..27c84e8b600a 100644
  	}
  	return err;
  }
-@@ -1383,6 +1405,7 @@ static int ntfs_read_locked_attr_inode(struct inode *base_vi, struct inode *vi)
+@@ -1394,6 +1416,7 @@ static int ntfs_read_locked_attr_inode(struct inode *base_vi, struct inode *vi)
  	struct attr_record *a;
  	struct ntfs_attr_search_ctx *ctx;
  	int err = 0;
@@ -279,7 +289,7 @@ index 2769a81a30d8..27c84e8b600a 100644
  	u32 ic;
  
  	ntfs_debug("Entering for i_ino 0x%llx.", ni->mft_no);
-@@ -1420,8 +1443,10 @@ static int ntfs_read_locked_attr_inode(struct inode *base_vi, struct inode *vi)
+@@ -1431,8 +1454,10 @@ static int ntfs_read_locked_attr_inode(struct inode *base_vi, struct inode *vi)
  	ic = ntfs_inode_is_named_stream(ni) ? IGNORE_CASE : CASE_SENSITIVE;
  	err = ntfs_attr_lookup(ni->type, ni->name, ni->name_len,
  			ic, 0, NULL, 0, ctx);
@@ -291,7 +301,7 @@ index 2769a81a30d8..27c84e8b600a 100644
  	a = ctx->attr;
  	if (ntfs_inode_is_named_stream(ni)) {
  		__le16 *disk_name = (__le16 *)((u8 *)a +
-@@ -1596,19 +1621,19 @@ static int ntfs_read_locked_attr_inode(struct inode *base_vi, struct inode *vi)
+@@ -1607,19 +1632,19 @@ static int ntfs_read_locked_attr_inode(struct inode *base_vi, struct inode *vi)
  
  unm_err_out:
  	if (!err)
@@ -316,7 +326,7 @@ index 2769a81a30d8..27c84e8b600a 100644
  	return err;
  }
  
-@@ -1655,6 +1680,7 @@ static int ntfs_read_locked_index_inode(struct inode *base_vi, struct inode *vi)
+@@ -1666,6 +1691,7 @@ static int ntfs_read_locked_index_inode(struct inode *base_vi, struct inode *vi)
  	struct ntfs_attr_search_ctx *ctx;
  	struct index_root *ir;
  	int err = 0;
@@ -324,7 +334,7 @@ index 2769a81a30d8..27c84e8b600a 100644
  
  	ntfs_debug("Entering for i_ino 0x%llx.", ni->mft_no);
  	lockdep_assert_held(&base_ni->mrec_lock);
-@@ -1686,6 +1712,7 @@ static int ntfs_read_locked_index_inode(struct inode *base_vi, struct inode *vi)
+@@ -1697,6 +1723,7 @@ static int ntfs_read_locked_index_inode(struct inode *base_vi, struct inode *vi)
  	err = ntfs_attr_lookup(AT_INDEX_ROOT, ni->name, ni->name_len,
  			CASE_SENSITIVE, 0, NULL, 0, ctx);
  	if (unlikely(err)) {
@@ -332,7 +342,7 @@ index 2769a81a30d8..27c84e8b600a 100644
  		if (err == -ENOENT)
  			ntfs_error(vi->i_sb, "$INDEX_ROOT attribute is missing.");
  		goto unm_err_out;
-@@ -1759,8 +1786,9 @@ static int ntfs_read_locked_index_inode(struct inode *base_vi, struct inode *vi)
+@@ -1770,8 +1797,9 @@ static int ntfs_read_locked_index_inode(struct inode *base_vi, struct inode *vi)
  			m = NULL;
  			ctx = NULL;
  			goto skip_large_index_stuff;
@@ -344,7 +354,7 @@ index 2769a81a30d8..27c84e8b600a 100644
  		goto unm_err_out;
  	}
  	NInoSetIndexAllocPresent(ni);
-@@ -1816,8 +1844,8 @@ static int ntfs_read_locked_index_inode(struct inode *base_vi, struct inode *vi)
+@@ -1827,8 +1855,8 @@ static int ntfs_read_locked_index_inode(struct inode *base_vi, struct inode *vi)
  	bvi = ntfs_attr_iget(base_vi, AT_BITMAP, ni->name, ni->name_len);
  	if (IS_ERR(bvi)) {
  		err = PTR_ERR(bvi);
@@ -355,7 +365,7 @@ index 2769a81a30d8..27c84e8b600a 100644
  		goto unm_err_out;
  	}
  	bni = NTFS_I(bvi);
-@@ -1844,8 +1872,10 @@ static int ntfs_read_locked_index_inode(struct inode *base_vi, struct inode *vi)
+@@ -1855,8 +1883,10 @@ skip_large_index_stuff:
  	 * Make sure the base inode doesn't go away and attach it to the
  	 * index inode.
  	 */
@@ -367,7 +377,7 @@ index 2769a81a30d8..27c84e8b600a 100644
  	ni->ext.base_ntfs_ino = base_ni;
  	ni->nr_extents = -1;
  
-@@ -1854,20 +1884,18 @@ static int ntfs_read_locked_index_inode(struct inode *base_vi, struct inode *vi)
+@@ -1865,20 +1895,18 @@ skip_large_index_stuff:
  iput_unm_err_out:
  	iput(bvi);
  unm_err_out:
@@ -395,7 +405,7 @@ index 2769a81a30d8..27c84e8b600a 100644
  	return err;
  }
  
-@@ -2439,16 +2467,20 @@ static int ntfs_delete_base_inode(struct ntfs_inode *ni)
+@@ -2450,16 +2478,20 @@ static int ntfs_delete_base_inode(struct ntfs_inode *ni)
  	 */
  	while (ni->nr_extents) {
  		err = ntfs_mft_record_free(ni->vol, *(ni->ext.extent_ntfs_inos));
@@ -418,7 +428,7 @@ index 2769a81a30d8..27c84e8b600a 100644
  	return err;
  }
  
-@@ -2479,9 +2511,11 @@ void ntfs_evict_big_inode(struct inode *vi)
+@@ -2490,9 +2522,11 @@ void ntfs_evict_big_inode(struct inode *vi)
  
  	if (NInoDirty(ni)) {
  		/* Committing the inode also commits all extent inodes. */
@@ -431,7 +441,7 @@ index 2769a81a30d8..27c84e8b600a 100644
  			ntfs_debug("Failed to commit dirty inode 0x%llx.  Losing data!",
  				   ni->mft_no);
  			NInoClearAttrListDirty(ni);
-@@ -2489,13 +2523,20 @@ void ntfs_evict_big_inode(struct inode *vi)
+@@ -2500,13 +2534,20 @@ void ntfs_evict_big_inode(struct inode *vi)
  		}
  	}
  
@@ -453,7 +463,7 @@ index 2769a81a30d8..27c84e8b600a 100644
  		}
  		ni->nr_extents = 0;
  		kvfree(ni->ext.extent_ntfs_inos);
-@@ -2797,11 +2838,15 @@ int ntfs_inode_sync_filename(struct ntfs_inode *ni)
+@@ -2808,11 +2849,15 @@ int ntfs_inode_sync_filename(struct ntfs_inode *ni)
  	/* Collect the reparse tag, if any */
  	reparse_tag = cpu_to_le32(0);
  	if (ni->flags & FILE_ATTR_REPARSE_POINT) {
@@ -471,7 +481,7 @@ index 2769a81a30d8..27c84e8b600a 100644
  		}
  		ntfs_attr_reinit_search_ctx(ctx);
  	}
-@@ -2815,6 +2860,9 @@ int ntfs_inode_sync_filename(struct ntfs_inode *ni)
+@@ -2826,6 +2871,9 @@ int ntfs_inode_sync_filename(struct ntfs_inode *ni)
  
  		index_vi = ntfs_iget(sb, MREF_LE(fn->parent_directory));
  		if (IS_ERR(index_vi)) {
@@ -481,7 +491,7 @@ index 2769a81a30d8..27c84e8b600a 100644
  			ntfs_error(sb, "Failed to open inode %lld with index",
  					(long long)MREF_LE(fn->parent_directory));
  			continue;
-@@ -2840,6 +2888,11 @@ int ntfs_inode_sync_filename(struct ntfs_inode *ni)
+@@ -2851,6 +2899,11 @@ int ntfs_inode_sync_filename(struct ntfs_inode *ni)
  
  		err = ntfs_index_lookup(fn, sizeof(struct file_name_attr), ictx);
  		if (err) {
@@ -493,7 +503,7 @@ index 2769a81a30d8..27c84e8b600a 100644
  			ntfs_debug("Index lookup failed, inode %llu",
  					index_ni->mft_no);
  			ntfs_index_ctx_put(ictx);
-@@ -2910,7 +2963,8 @@ int ntfs_get_block_mft_record(struct ntfs_inode *mft_ni, struct ntfs_inode *ni)
+@@ -2921,7 +2974,8 @@ int ntfs_get_block_mft_record(struct ntfs_inode *mft_ni, struct ntfs_inode *ni)
  	rl = mft_ni->runlist.rl;
  	if (!rl) {
  		ntfs_error(mft_ni->vol->sb, "$MFT runlist is not present");
@@ -503,7 +513,7 @@ index 2769a81a30d8..27c84e8b600a 100644
  	}
  
  	/* Seek to element containing target vcn. */
-@@ -2950,6 +3004,7 @@ int __ntfs_write_inode(struct inode *vi, int sync)
+@@ -2961,6 +3015,7 @@ int __ntfs_write_inode(struct inode *vi, int sync)
  	struct mft_record *m;
  	int err = 0;
  	bool need_iput = false;
@@ -511,7 +521,7 @@ index 2769a81a30d8..27c84e8b600a 100644
  
  	ntfs_debug("Entering for %sinode 0x%llx.", NInoAttr(ni) ? "attr " : "",
  			ni->mft_no);
-@@ -2991,13 +3046,22 @@ int __ntfs_write_inode(struct inode *vi, int sync)
+@@ -3002,13 +3057,22 @@ int __ntfs_write_inode(struct inode *vi, int sync)
  		if (!err)
  			NInoClearRunlistDirty(ni);
  		up_write(&ni->runlist.lock);
@@ -536,7 +546,7 @@ index 2769a81a30d8..27c84e8b600a 100644
  
  	/*
  	 * when being umounted and inodes are evicted, write_inode()
-@@ -3015,8 +3079,11 @@ int __ntfs_write_inode(struct inode *vi, int sync)
+@@ -3026,8 +3090,11 @@ int __ntfs_write_inode(struct inode *vi, int sync)
  		down_read(&mft_ni->runlist.lock);
  		err = ntfs_get_block_mft_record(mft_ni, ni);
  		up_read(&mft_ni->runlist.lock);
@@ -549,7 +559,7 @@ index 2769a81a30d8..27c84e8b600a 100644
  
  		err = write_mft_record(ni, m, sync);
  		if (err)
-@@ -3034,6 +3101,7 @@ int __ntfs_write_inode(struct inode *vi, int sync)
+@@ -3045,6 +3112,7 @@ int __ntfs_write_inode(struct inode *vi, int sync)
  			err = ntfs_get_block_mft_record(mft_ni,
  						   ni->ext.extent_ntfs_inos[i]);
  			if (err) {
@@ -557,7 +567,7 @@ index 2769a81a30d8..27c84e8b600a 100644
  				mutex_unlock(&ni->extent_lock);
  				up_read(&mft_ni->runlist.lock);
  				mutex_unlock(&ni->mrec_lock);
-@@ -3095,7 +3163,8 @@ int __ntfs_write_inode(struct inode *vi, int sync)
+@@ -3106,7 +3174,8 @@ err_out:
  		mark_inode_dirty(vi);
  	else {
  		ntfs_error(vi->i_sb, "Failed (error %i):  Run chkdsk.", -err);
@@ -567,7 +577,7 @@ index 2769a81a30d8..27c84e8b600a 100644
  	}
  	if (need_iput)
  		iput(vi);
-@@ -3164,8 +3233,10 @@ static struct ntfs_inode *ntfs_extent_inode_open(struct ntfs_inode *base_ni,
+@@ -3175,8 +3244,10 @@ static struct ntfs_inode *ntfs_extent_inode_open(struct ntfs_inode *base_ni,
  			    seq_no != le16_to_cpu(ni_mrec->sequence_number)) {
  				ntfs_error(sb, "Found stale extent mft reference mft=%llu",
  						ni->mft_no);
@@ -579,7 +589,7 @@ index 2769a81a30d8..27c84e8b600a 100644
  			}
  			unmap_mft_record(ni);
  			goto out;
-@@ -3228,8 +3299,9 @@ int ntfs_inode_attach_all_extents(struct ntfs_inode *ni)
+@@ -3239,8 +3310,9 @@ int ntfs_inode_attach_all_extents(struct ntfs_inode *ni)
  		return 0;
  
  	if (!ni->attr_list) {
@@ -590,7 +600,7 @@ index 2769a81a30d8..27c84e8b600a 100644
  	}
  
  	/* Walk through attribute list and attach all extents. */
-@@ -3806,6 +3878,11 @@ s64 ntfs_inode_attr_pread(struct inode *vi, s64 pos, s64 count, u8 *buf)
+@@ -3817,6 +3889,11 @@ s64 ntfs_inode_attr_pread(struct inode *vi, s64 pos, s64 count, u8 *buf)
  				       CASE_SENSITIVE,
  				       0, NULL, 0, ctx);
  		if (err) {
@@ -602,7 +612,7 @@ index 2769a81a30d8..27c84e8b600a 100644
  			ntfs_error(vi->i_sb, "Failed to look up attr %#x", ni->type);
  			ntfs_attr_put_search_ctx(ctx);
  			mutex_unlock(&mrec_ni->mrec_lock);
-@@ -3887,6 +3964,11 @@ static inline int ntfs_enlarge_attribute(struct inode *vi, s64 pos, s64 count,
+@@ -3898,6 +3975,11 @@ static inline int ntfs_enlarge_attribute(struct inode *vi, s64 pos, s64 count,
  				       CASE_SENSITIVE,
  				       0, NULL, 0, ctx);
  		if (ret) {
@@ -614,7 +624,7 @@ index 2769a81a30d8..27c84e8b600a 100644
  			ntfs_error(sb, "Failed to look up attr %#x", ni->type);
  			return ret;
  		}
-@@ -4156,6 +4238,10 @@ s64 ntfs_inode_attr_pwrite(struct inode *vi, s64 pos, s64 count, u8 *buf, bool s
+@@ -4167,6 +4249,10 @@ s64 ntfs_inode_attr_pwrite(struct inode *vi, s64 pos, s64 count, u8 *buf, bool s
  			       CASE_SENSITIVE,
  			       0, NULL, 0, ctx);
  	if (ret) {

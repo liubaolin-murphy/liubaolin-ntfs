@@ -1,4 +1,4 @@
-From acd8ff629ca3d05309c7759c5c2b1a577aa73928 Mon Sep 17 00:00:00 2001
+From be68f2c87dc62397c4469b78eefb8ea630cf0a8d Mon Sep 17 00:00:00 2001
 From: Dandan Wu <wudandan@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v7 18/31] ntfs: report index validation and block I/O errors
@@ -18,13 +18,13 @@ Reviewed-by: Baolin Liu <liubaolin@kylinos.cn>
 Signed-off-by: Dandan Wu <wudandan@kylinos.cn>
 ---
 Changes in v7:
-Rebase onto ntfs-next f674e4b6c315; retain the v6 logical change.
+Rebase onto ntfs-next 660cb7022966; retain the v6 logical change.
 
  fs/ntfs/index.c | 125 +++++++++++++++++++++++++++++-------------------
  1 file changed, 77 insertions(+), 48 deletions(-)
 
 diff --git a/fs/ntfs/index.c b/fs/ntfs/index.c
-index fe2a79bd7814..f29c4c0d2462 100644
+index f80cd42ed0d1..c8630c4ad563 100644
 --- a/fs/ntfs/index.c
 +++ b/fs/ntfs/index.c
 @@ -39,7 +39,7 @@ static int ntfs_index_entry_inconsistent(const struct ntfs_volume *vol,
@@ -397,7 +397,7 @@ index fe2a79bd7814..f29c4c0d2462 100644
  			goto err_out;
  
  		icx->is_in_root = false;
-@@ -996,6 +1023,8 @@ int ntfs_index_lookup(const void *key, const u32 key_len, struct ntfs_index_cont
+@@ -996,6 +1023,8 @@ descend_into_child_node:
  	}
  
  	if ((ib->index.flags & NODE_MASK) == LEAF_NODE) {

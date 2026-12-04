@@ -1,4 +1,4 @@
-From 362428cab4db57b21d93b58095b655f709a7d4b1 Mon Sep 17 00:00:00 2001
+From 42f0321540706ea533cf175c63018f711db9ae82 Mon Sep 17 00:00:00 2001
 From: Dandan Wu <wudandan@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v7 19/31] ntfs: preserve and report index traversal errors
@@ -16,17 +16,17 @@ Reviewed-by: Baolin Liu <liubaolin@kylinos.cn>
 Signed-off-by: Dandan Wu <wudandan@kylinos.cn>
 ---
 Changes in v7:
-Rebase onto ntfs-next f674e4b6c315; retain the v6 logical change.
+Rebase onto ntfs-next 660cb7022966; retain the v6 logical change.
 
  fs/ntfs/dir.c   |   5 +-
  fs/ntfs/index.c | 150 +++++++++++++++++++++++++++++++-----------------
  2 files changed, 99 insertions(+), 56 deletions(-)
 
 diff --git a/fs/ntfs/dir.c b/fs/ntfs/dir.c
-index ed1d4188e947..69ed34fff23f 100644
+index ab53b03ba361..95fc7f90c656 100644
 --- a/fs/ntfs/dir.c
 +++ b/fs/ntfs/dir.c
-@@ -897,8 +897,9 @@ static int ntfs_readdir(struct file *file, struct dir_context *actor)
+@@ -900,8 +900,9 @@ static int ntfs_readdir(struct file *file, struct dir_context *actor)
  
  	if (next->flags & INDEX_ENTRY_NODE) {
  		ictx->ia_ni = ntfs_ia_open(ictx, ictx->idx_ni);
@@ -39,7 +39,7 @@ index ed1d4188e947..69ed34fff23f 100644
  		}
  
 diff --git a/fs/ntfs/index.c b/fs/ntfs/index.c
-index f29c4c0d2462..02d9e09abed0 100644
+index c8630c4ad563..e2b9f3cf75c6 100644
 --- a/fs/ntfs/index.c
 +++ b/fs/ntfs/index.c
 @@ -104,10 +104,15 @@ static s64 ntfs_ib_pos_to_vcn(struct ntfs_index_context *icx, s64 pos)
@@ -183,7 +183,7 @@ index f29c4c0d2462..02d9e09abed0 100644
  		goto err_out;
  	}
  
-@@ -1024,7 +1043,7 @@ int ntfs_index_lookup(const void *key, const u32 key_len, struct ntfs_index_cont
+@@ -1024,7 +1043,7 @@ descend_into_child_node:
  
  	if ((ib->index.flags & NODE_MASK) == LEAF_NODE) {
  		err = -EFSCORRUPTED;
@@ -192,7 +192,7 @@ index f29c4c0d2462..02d9e09abed0 100644
  		ntfs_error(icx->idx_ni->vol->sb,
  			"Index entry with child node found in a leaf node in inode 0x%llx.\n",
  			(unsigned long long)ni->mft_no);
-@@ -1040,6 +1059,8 @@ int ntfs_index_lookup(const void *key, const u32 key_len, struct ntfs_index_cont
+@@ -1040,6 +1059,8 @@ err_out:
  	kvfree(ib);
  	if (!err)
  		err = -EIO;
@@ -201,7 +201,7 @@ index f29c4c0d2462..02d9e09abed0 100644
  	return err;
  done:
  	icx->entry = ie;
-@@ -1249,7 +1270,8 @@ static s64 ntfs_ibm_get_free(struct ntfs_index_context *icx)
+@@ -1249,7 +1270,8 @@ out:
  	return vcn;
  }
  
@@ -290,7 +290,7 @@ index f29c4c0d2462..02d9e09abed0 100644
  		goto clear_bmp;
  	}
  
-@@ -1567,8 +1595,8 @@ static int ntfs_ir_truncate(struct ntfs_index_context *icx, int data_size)
+@@ -1569,8 +1597,8 @@ static int ntfs_ir_truncate(struct ntfs_index_context *icx, int data_size)
  	if (!ret) {
  		i_size_write(VFS_I(icx->idx_ni), icx->idx_ni->initialized_size);
  		icx->ir = ntfs_ir_lookup2(icx->idx_ni, icx->name, icx->name_len);
@@ -301,7 +301,7 @@ index f29c4c0d2462..02d9e09abed0 100644
  
  		if (!shrink)
  			icx->ir->index.allocated_size = cpu_to_le32(data_size);
-@@ -1670,8 +1698,8 @@ static int ntfs_ir_insert_median(struct ntfs_index_context *icx, struct index_en
+@@ -1672,8 +1700,8 @@ static int ntfs_ir_insert_median(struct ntfs_index_context *icx, struct index_en
  	ntfs_debug("Entering\n");
  
  	icx->ir = ntfs_ir_lookup2(icx->idx_ni, icx->name, icx->name_len);
@@ -312,7 +312,7 @@ index f29c4c0d2462..02d9e09abed0 100644
  
  	new_size = le32_to_cpu(icx->ir->index.index_length) +
  		le16_to_cpu(median->length);
-@@ -1683,8 +1711,8 @@ static int ntfs_ir_insert_median(struct ntfs_index_context *icx, struct index_en
+@@ -1685,8 +1713,8 @@ static int ntfs_ir_insert_median(struct ntfs_index_context *icx, struct index_en
  		return ret;
  
  	icx->ir = ntfs_ir_lookup2(icx->idx_ni, icx->name, icx->name_len);
@@ -323,7 +323,7 @@ index f29c4c0d2462..02d9e09abed0 100644
  
  	return ntfs_ih_insert(&icx->ir->index, median, new_vcn,
  			ntfs_icx_parent_pos(icx));
-@@ -2064,8 +2092,11 @@ static int ntfs_index_rm_node(struct ntfs_index_context *icx)
+@@ -2066,8 +2094,11 @@ static int ntfs_index_rm_node(struct ntfs_index_context *icx)
  
  	if (!icx->ia_ni) {
  		icx->ia_ni = ntfs_ia_open(icx, icx->idx_ni);
@@ -337,7 +337,7 @@ index f29c4c0d2462..02d9e09abed0 100644
  	}
  
  	ib = kvzalloc(icx->block_size, GFP_NOFS);
-@@ -2279,11 +2310,13 @@ struct index_entry *ntfs_index_walk_down(struct index_entry *ie, struct ntfs_ind
+@@ -2281,11 +2312,13 @@ struct index_entry *ntfs_index_walk_down(struct index_entry *ie, struct ntfs_ind
  
  		ictx->parent_pos[ictx->pindex] = 0;
  		ictx->parent_vcn[ictx->pindex] = vcn;
@@ -354,7 +354,7 @@ index f29c4c0d2462..02d9e09abed0 100644
  	} while (!IS_ERR(entry) && (entry->flags & INDEX_ENTRY_NODE));
  
  	return entry;
-@@ -2301,6 +2334,7 @@ static struct index_entry *ntfs_index_walk_up(struct index_entry *ie,
+@@ -2303,6 +2336,7 @@ static struct index_entry *ntfs_index_walk_up(struct index_entry *ie,
  {
  	struct index_entry *entry = ie;
  	s64 vcn;
@@ -362,7 +362,7 @@ index f29c4c0d2462..02d9e09abed0 100644
  
  	if (ictx->pindex <= 0)
  		return NULL;
-@@ -2317,21 +2351,23 @@ static struct index_entry *ntfs_index_walk_up(struct index_entry *ie,
+@@ -2319,21 +2353,23 @@ static struct index_entry *ntfs_index_walk_up(struct index_entry *ie,
  				ntfs_attr_put_search_ctx(ictx->actx);
  			ictx->ir = ntfs_ir_lookup(ictx->idx_ni, ictx->name,
  						  ictx->name_len, &ictx->actx);
@@ -391,7 +391,7 @@ index f29c4c0d2462..02d9e09abed0 100644
  		}
  		ictx->entry = entry;
  	} while (entry && (ictx->pindex > 0) &&
-@@ -2341,7 +2377,7 @@ static struct index_entry *ntfs_index_walk_up(struct index_entry *ie,
+@@ -2343,7 +2379,7 @@ static struct index_entry *ntfs_index_walk_up(struct index_entry *ie,
  
  /*
   * ntfs_index_next - get next entry in an index according to collating sequence.
@@ -400,7 +400,7 @@ index f29c4c0d2462..02d9e09abed0 100644
   *
   * Sample layout :
   *
-@@ -2391,8 +2427,11 @@ struct index_entry *ntfs_index_next(struct index_entry *ie, struct ntfs_index_co
+@@ -2393,8 +2429,11 @@ struct index_entry *ntfs_index_next(struct index_entry *ie, struct ntfs_index_co
  		if (flags & INDEX_ENTRY_NODE) {
  			if (!ictx->ia_ni) {
  				ictx->ia_ni = ntfs_ia_open(ictx, ictx->idx_ni);
@@ -414,7 +414,7 @@ index f29c4c0d2462..02d9e09abed0 100644
  			}
  
  			next = ntfs_index_walk_down(next, ictx);
-@@ -2406,6 +2445,9 @@ struct index_entry *ntfs_index_next(struct index_entry *ie, struct ntfs_index_co
+@@ -2408,6 +2447,9 @@ struct index_entry *ntfs_index_next(struct index_entry *ie, struct ntfs_index_co
  		}
  	}
  

@@ -1,4 +1,4 @@
-From 8f838ef7f54a33d5e2b403af2685dcb14146b207 Mon Sep 17 00:00:00 2001
+From 6b7914c2b80bbe119f59c8ab7a664d23a4d95ac1 Mon Sep 17 00:00:00 2001
 From: Xuewen Wang <wangxuewen@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v7 12/31] ntfs: report attribute record update and cleanup
@@ -28,10 +28,10 @@ that clusters have already been freed.
  1 file changed, 100 insertions(+), 35 deletions(-)
 
 diff --git a/fs/ntfs/attrib.c b/fs/ntfs/attrib.c
-index 4219ef587538..439e026e6f2f 100644
+index 3e3705a4dcf7..d365d339571a 100644
 --- a/fs/ntfs/attrib.c
 +++ b/fs/ntfs/attrib.c
-@@ -2641,7 +2641,6 @@ int ntfs_resident_attr_record_add(struct ntfs_inode *ni, __le32 type,
+@@ -2678,7 +2678,6 @@ int ntfs_resident_attr_record_add(struct ntfs_inode *ni, __le32 type,
  		goto put_err_out;
  	}
  	if (err != -ENOENT) {
@@ -39,7 +39,7 @@ index 4219ef587538..439e026e6f2f 100644
  		goto put_err_out;
  	}
  	a = ctx->attr;
-@@ -2692,7 +2691,9 @@ int ntfs_resident_attr_record_add(struct ntfs_inode *ni, __le32 type,
+@@ -2729,7 +2728,9 @@ int ntfs_resident_attr_record_add(struct ntfs_inode *ni, __le32 type,
  	if (type != AT_ATTRIBUTE_LIST && NInoAttrList(base_ni)) {
  		err = ntfs_attrlist_entry_add(ni, a);
  		if (err) {
@@ -50,7 +50,7 @@ index 4219ef587538..439e026e6f2f 100644
  			mark_mft_record_dirty(ctx->ntfs_ino);
  			ntfs_debug("Failed add attribute entry to ATTRIBUTE_LIST.\n");
  			goto put_err_out;
-@@ -2720,6 +2721,7 @@ static int ntfs_non_resident_attr_record_add(struct ntfs_inode *ni, __le32 type,
+@@ -2757,6 +2758,7 @@ static int ntfs_non_resident_attr_record_add(struct ntfs_inode *ni, __le32 type,
  		__le16 *name, u8 name_len, s64 lowest_vcn, int dataruns_size,
  		__le16 flags)
  {
@@ -58,7 +58,7 @@ index 4219ef587538..439e026e6f2f 100644
  	struct ntfs_attr_search_ctx *ctx;
  	u32 length;
  	struct attr_record *a;
-@@ -2765,7 +2767,6 @@ static int ntfs_non_resident_attr_record_add(struct ntfs_inode *ni, __le32 type,
+@@ -2802,7 +2804,6 @@ static int ntfs_non_resident_attr_record_add(struct ntfs_inode *ni, __le32 type,
  	}
  	if (err != -ENOENT) {
  		pr_err("ntfs_attr_find failed\n");
@@ -66,7 +66,7 @@ index 4219ef587538..439e026e6f2f 100644
  		goto put_err_out;
  	}
  	a = ctx->attr;
-@@ -2820,7 +2821,8 @@ static int ntfs_non_resident_attr_record_add(struct ntfs_inode *ni, __le32 type,
+@@ -2857,7 +2858,8 @@ static int ntfs_non_resident_attr_record_add(struct ntfs_inode *ni, __le32 type,
  		err = ntfs_attrlist_entry_add(ni, a);
  		if (err) {
  			pr_err("Failed add attr entry to attrlist\n");
@@ -76,7 +76,7 @@ index 4219ef587538..439e026e6f2f 100644
  			goto put_err_out;
  		}
  	}
-@@ -2834,9 +2836,12 @@ static int ntfs_non_resident_attr_record_add(struct ntfs_inode *ni, __le32 type,
+@@ -2871,9 +2873,12 @@ static int ntfs_non_resident_attr_record_add(struct ntfs_inode *ni, __le32 type,
  	err = ntfs_attr_lookup(type, name, name_len, ic,
  				lowest_vcn, NULL, 0, ctx);
  	if (err) {
@@ -91,7 +91,7 @@ index 4219ef587538..439e026e6f2f 100644
  
  	}
  	offset = (u8 *)ctx->attr - (u8 *)ctx->mrec;
-@@ -2844,6 +2849,8 @@ static int ntfs_non_resident_attr_record_add(struct ntfs_inode *ni, __le32 type,
+@@ -2881,6 +2886,8 @@ static int ntfs_non_resident_attr_record_add(struct ntfs_inode *ni, __le32 type,
  	return offset;
  put_err_out:
  	ntfs_attr_put_search_ctx(ctx);
@@ -100,7 +100,7 @@ index 4219ef587538..439e026e6f2f 100644
  	return err;
  }
  
-@@ -2856,6 +2863,7 @@ static int ntfs_non_resident_attr_record_add(struct ntfs_inode *ni, __le32 type,
+@@ -2893,6 +2900,7 @@ put_err_out:
   */
  int ntfs_attr_record_rm(struct ntfs_attr_search_ctx *ctx)
  {
@@ -108,7 +108,7 @@ index 4219ef587538..439e026e6f2f 100644
  	struct ntfs_inode *base_ni, *ni;
  	__le32 type;
  	int err;
-@@ -2875,8 +2883,10 @@ int ntfs_attr_record_rm(struct ntfs_attr_search_ctx *ctx)
+@@ -2912,8 +2920,10 @@ int ntfs_attr_record_rm(struct ntfs_attr_search_ctx *ctx)
  
  	/* Remove attribute itself. */
  	if (ntfs_attr_record_resize(ctx->mrec, ctx->attr, 0)) {
@@ -120,7 +120,7 @@ index 4219ef587538..439e026e6f2f 100644
  	}
  	mark_mft_record_dirty(ni);
  
-@@ -2887,8 +2897,9 @@ int ntfs_attr_record_rm(struct ntfs_attr_search_ctx *ctx)
+@@ -2924,8 +2934,9 @@ int ntfs_attr_record_rm(struct ntfs_attr_search_ctx *ctx)
  	if (NInoAttrList(base_ni) && type != AT_ATTRIBUTE_LIST) {
  		err = ntfs_attrlist_entry_rm(ctx);
  		if (err) {
@@ -131,7 +131,7 @@ index 4219ef587538..439e026e6f2f 100644
  		}
  	}
  
-@@ -2903,19 +2914,21 @@ int ntfs_attr_record_rm(struct ntfs_attr_search_ctx *ctx)
+@@ -2940,19 +2951,21 @@ int ntfs_attr_record_rm(struct ntfs_attr_search_ctx *ctx)
  	/* Free MFT record, if it doesn't contain attributes. */
  	if (le32_to_cpu(ctx->mrec->bytes_in_use) -
  			le16_to_cpu(ctx->mrec->attrs_offset) == 8) {
@@ -157,7 +157,7 @@ index 4219ef587538..439e026e6f2f 100644
  
  	/* Remove attribute list if we don't need it any more. */
  	if (!ntfs_attrlist_need(base_ni)) {
-@@ -2923,10 +2936,15 @@ int ntfs_attr_record_rm(struct ntfs_attr_search_ctx *ctx)
+@@ -2960,10 +2973,15 @@ int ntfs_attr_record_rm(struct ntfs_attr_search_ctx *ctx)
  		struct inode *attr_vi;
  
  		ntfs_attr_reinit_search_ctx(ctx);
@@ -176,7 +176,7 @@ index 4219ef587538..439e026e6f2f 100644
  		}
  		/* Deallocate clusters. */
  		if (ctx->attr->non_resident) {
-@@ -2936,17 +2954,22 @@ int ntfs_attr_record_rm(struct ntfs_attr_search_ctx *ctx)
+@@ -2973,17 +2991,22 @@ int ntfs_attr_record_rm(struct ntfs_attr_search_ctx *ctx)
  			al_rl = ntfs_mapping_pairs_decompress(base_ni->vol,
  					ctx->attr, NULL, &new_rl_count);
  			if (IS_ERR(al_rl)) {
@@ -202,7 +202,7 @@ index 4219ef587538..439e026e6f2f 100644
  		}
  
  		na.mft_no = VFS_I(base_ni)->i_ino;
-@@ -2962,7 +2985,13 @@ int ntfs_attr_record_rm(struct ntfs_attr_search_ctx *ctx)
+@@ -2999,7 +3022,13 @@ int ntfs_attr_record_rm(struct ntfs_attr_search_ctx *ctx)
  		}
  
  	}
@@ -217,7 +217,7 @@ index 4219ef587538..439e026e6f2f 100644
  }
  
  /*
-@@ -2996,7 +3025,7 @@ int ntfs_attr_add(struct ntfs_inode *ni, __le32 type,
+@@ -3033,7 +3062,7 @@ int ntfs_attr_add(struct ntfs_inode *ni, __le32 type,
  {
  	struct super_block *sb;
  	u32 attr_rec_size;
@@ -226,7 +226,7 @@ index 4219ef587538..439e026e6f2f 100644
  	bool is_resident;
  	bool can_be_non_resident = false;
  	struct ntfs_inode *attr_ni;
-@@ -3073,7 +3102,7 @@ int ntfs_attr_add(struct ntfs_inode *ni, __le32 type,
+@@ -3110,7 +3139,7 @@ int ntfs_attr_add(struct ntfs_inode *ni, __le32 type,
  retry:
  	ni_mrec = map_mft_record(ni);
  	if (IS_ERR(ni_mrec)) {
@@ -235,7 +235,7 @@ index 4219ef587538..439e026e6f2f 100644
  		goto err_out;
  	}
  
-@@ -3096,7 +3125,7 @@ int ntfs_attr_add(struct ntfs_inode *ni, __le32 type,
+@@ -3133,7 +3162,7 @@ retry:
  		attr_ni = ni->ext.extent_ntfs_inos[i];
  		ni_mrec = map_mft_record(attr_ni);
  		if (IS_ERR(ni_mrec)) {
@@ -244,7 +244,7 @@ index 4219ef587538..439e026e6f2f 100644
  			goto err_out;
  		}
  
-@@ -3162,17 +3191,29 @@ int ntfs_attr_add(struct ntfs_inode *ni, __le32 type,
+@@ -3199,17 +3228,29 @@ add_non_resident:
  	attr_vi = ntfs_attr_iget(VFS_I(ni), type, name, name_len);
  	if (IS_ERR(attr_vi)) {
  		err = PTR_ERR(attr_vi);
@@ -278,7 +278,7 @@ index 4219ef587538..439e026e6f2f 100644
  			ntfs_error(sb, "Failed to remove just added attribute");
  		} else {
  			NInoClearDirty(attr_ni);
-@@ -3189,12 +3230,18 @@ int ntfs_attr_add(struct ntfs_inode *ni, __le32 type,
+@@ -3226,12 +3267,18 @@ rm_attr_err_out:
  	/* Remove just added attribute. */
  	ni_mrec = map_mft_record(attr_ni);
  	if (!IS_ERR(ni_mrec)) {
@@ -300,7 +300,7 @@ index 4219ef587538..439e026e6f2f 100644
  
  free_err_out:
  	/* Free MFT record, if it doesn't contain attributes. */
-@@ -3206,13 +3253,18 @@ int ntfs_attr_add(struct ntfs_inode *ni, __le32 type,
+@@ -3243,13 +3290,18 @@ free_err_out:
  			le16_to_cpu(ni_mrec->attrs_offset);
  		unmap_mft_record(attr_ni);
  		if (attr_size == 8) {
@@ -321,7 +321,7 @@ index 4219ef587538..439e026e6f2f 100644
  
  err_out:
  	return err;
-@@ -3776,7 +3828,7 @@ int ntfs_attr_record_move_away(struct ntfs_attr_search_ctx *ctx, int extra)
+@@ -3813,7 +3865,7 @@ int ntfs_attr_record_move_away(struct ntfs_attr_search_ctx *ctx, int extra)
  			ntfs_error(sb, "Can not map mft record for mft_no %lld",
  					(unsigned long long)ni->mft_no);
  			mutex_unlock(&base_ni->extent_lock);
@@ -330,7 +330,7 @@ index 4219ef587538..439e026e6f2f 100644
  		}
  		if (le32_to_cpu(m->bytes_allocated) -
  		    le32_to_cpu(m->bytes_in_use) < le32_to_cpu(ctx->attr->length) + extra) {
-@@ -3811,11 +3863,16 @@ int ntfs_attr_record_move_away(struct ntfs_attr_search_ctx *ctx, int extra)
+@@ -3848,11 +3900,16 @@ int ntfs_attr_record_move_away(struct ntfs_attr_search_ctx *ctx, int extra)
  
  	err = ntfs_attr_record_move_to(ctx, ni);
  	if (err) {
@@ -349,7 +349,7 @@ index 4219ef587538..439e026e6f2f 100644
  	}
  
  	return err;
-@@ -5687,6 +5744,8 @@ int ntfs_attr_rm(struct ntfs_inode *ni)
+@@ -5724,6 +5781,8 @@ int ntfs_attr_rm(struct ntfs_inode *ni)
  {
  	struct ntfs_attr_search_ctx *ctx;
  	int err = 0, ret = 0;
@@ -358,7 +358,7 @@ index 4219ef587538..439e026e6f2f 100644
  	struct ntfs_inode *base_ni;
  	struct super_block *sb = ni->vol->sb;
  
-@@ -5698,7 +5757,6 @@ int ntfs_attr_rm(struct ntfs_inode *ni)
+@@ -5735,7 +5794,6 @@ int ntfs_attr_rm(struct ntfs_inode *ni)
  	/* Free cluster allocation. */
  	if (NInoNonResident(ni)) {
  		struct ntfs_attr_search_ctx *ctx;
@@ -366,7 +366,7 @@ index 4219ef587538..439e026e6f2f 100644
  
  		err = ntfs_attr_map_whole_runlist(ni);
  		if (err)
-@@ -5712,6 +5770,7 @@ int ntfs_attr_rm(struct ntfs_inode *ni)
+@@ -5749,6 +5807,7 @@ int ntfs_attr_rm(struct ntfs_inode *ni)
  		freed = ntfs_cluster_free(ni, 0, -1, ctx);
  		if (freed < 0) {
  			ret = freed;
@@ -374,7 +374,7 @@ index 4219ef587538..439e026e6f2f 100644
  			ntfs_error(sb,
  				"Failed to free cluster allocation. Leaving inconstant metadata.\n");
  		}
-@@ -5721,6 +5780,8 @@ int ntfs_attr_rm(struct ntfs_inode *ni)
+@@ -5758,6 +5817,8 @@ int ntfs_attr_rm(struct ntfs_inode *ni)
  	/* Search for attribute extents and remove them all. */
  	ctx = ntfs_attr_get_search_ctx(base_ni, NULL);
  	if (IS_ERR(ctx)) {
@@ -383,7 +383,7 @@ index 4219ef587538..439e026e6f2f 100644
  		ntfs_error(sb, "%s: Failed to get search context", __func__);
  		return PTR_ERR(ctx);
  	}
-@@ -5731,11 +5792,15 @@ int ntfs_attr_rm(struct ntfs_inode *ni)
+@@ -5768,11 +5829,15 @@ int ntfs_attr_rm(struct ntfs_inode *ni)
  			ntfs_error(sb,
  				"Failed to remove attribute extent. Leaving inconstant metadata.\n");
  			ret = err;

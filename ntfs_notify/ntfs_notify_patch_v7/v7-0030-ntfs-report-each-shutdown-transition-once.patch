@@ -1,4 +1,4 @@
-From b554f99bc49bf8639c3d017b156962446c1a078d Mon Sep 17 00:00:00 2001
+From 256594ee7fc5d131299ee0a426732959e48364a6 Mon Sep 17 00:00:00 2001
 From: Baolin Liu <liubaolin@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v7 30/31] ntfs: report each shutdown transition once
@@ -15,7 +15,7 @@ Keep the existing conditions that trigger shutdown.
 Signed-off-by: Baolin Liu <liubaolin@kylinos.cn>
 ---
 Changes in v7:
-Rebase onto ntfs-next f674e4b6c315; retain the v6 logical change.
+Rebase onto ntfs-next 660cb7022966; retain the v6 logical change.
 
  fs/ntfs/ea.c           |  2 +-
  fs/ntfs/named_stream.c |  2 +-
@@ -37,10 +37,10 @@ index ac67fbf58c5c..bea1e64cb4dc 100644
  				   "Failed to restore EAs of inode 0x%llx (%d, %d); shutting down.",
  				   ni->mft_no, ea_err, info_err);
 diff --git a/fs/ntfs/named_stream.c b/fs/ntfs/named_stream.c
-index 09bb5e119687..875a9c705589 100644
+index bf6a3e235899..c1a871f9ba56 100644
 --- a/fs/ntfs/named_stream.c
 +++ b/fs/ntfs/named_stream.c
-@@ -663,7 +663,7 @@ struct inode *ntfs_create_named_stream(const struct mnt_idmap *idmap,
+@@ -702,7 +702,7 @@ struct inode *ntfs_create_named_stream(const struct mnt_idmap *idmap,
  				} else {
  					ntfs_report_file_metadata_error(base_vi,
  									rollback_err);

@@ -1,4 +1,4 @@
-From 5cb01495332bea977676edd331ac2e39525b7140 Mon Sep 17 00:00:00 2001
+From ba014709145a848de6c6a2b7e3a9853dfa25488d Mon Sep 17 00:00:00 2001
 From: Baolin Liu <liubaolin@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v7 24/31] ntfs: report MFT record validation and lifecycle
@@ -31,7 +31,7 @@ external attribute lookup when MFT mapping has reported corruption.
  3 files changed, 54 insertions(+), 30 deletions(-)
 
 diff --git a/fs/ntfs/attrib.c b/fs/ntfs/attrib.c
-index 8c486fd54c9a..214ffd4a5055 100644
+index b8c6fff40349..1a76ea32e157 100644
 --- a/fs/ntfs/attrib.c
 +++ b/fs/ntfs/attrib.c
 @@ -1274,6 +1274,7 @@ static int ntfs_external_attr_find(const __le32 type,
@@ -42,7 +42,7 @@ index 8c486fd54c9a..214ffd4a5055 100644
  	int err = 0;
  	static const char *es = " Unmount and run chkdsk.";
  
-@@ -1504,6 +1505,7 @@ static int ntfs_external_attr_find(const __le32 type,
+@@ -1504,6 +1505,7 @@ is_enumeration:
  							MREF_LE(al_entry->mft_reference),
  							base_ni->mft_no, es);
  					err = PTR_ERR(ctx->mrec);
@@ -50,7 +50,7 @@ index 8c486fd54c9a..214ffd4a5055 100644
  					if (err == -ENOENT)
  						err = -EFSCORRUPTED;
  					/* Cause @ctx to be sanitized below. */
-@@ -1623,7 +1625,7 @@ static int ntfs_external_attr_find(const __le32 type,
+@@ -1623,7 +1625,7 @@ corrupt:
  	}
  
  report_error:
@@ -60,7 +60,7 @@ index 8c486fd54c9a..214ffd4a5055 100644
  	return err;
  not_found:
 diff --git a/fs/ntfs/inode.c b/fs/ntfs/inode.c
-index 27c84e8b600a..48791b915a0a 100644
+index 9e700cdfb14c..4abf90206ed6 100644
 --- a/fs/ntfs/inode.c
 +++ b/fs/ntfs/inode.c
 @@ -810,6 +810,9 @@ static int ntfs_read_locked_inode(struct inode *vi)
@@ -73,7 +73,7 @@ index 27c84e8b600a..48791b915a0a 100644
  		goto err_out;
  	}
  
-@@ -1431,6 +1434,8 @@ static int ntfs_read_locked_attr_inode(struct inode *base_vi, struct inode *vi)
+@@ -1442,6 +1445,8 @@ static int ntfs_read_locked_attr_inode(struct inode *base_vi, struct inode *vi)
  	m = map_mft_record(base_ni);
  	if (IS_ERR(m)) {
  		err = PTR_ERR(m);
@@ -82,7 +82,7 @@ index 27c84e8b600a..48791b915a0a 100644
  		goto err_out;
  	}
  	ctx = ntfs_attr_get_search_ctx(base_ni, m);
-@@ -1700,6 +1705,8 @@ static int ntfs_read_locked_index_inode(struct inode *base_vi, struct inode *vi)
+@@ -1711,6 +1716,8 @@ static int ntfs_read_locked_index_inode(struct inode *base_vi, struct inode *vi)
  	m = map_mft_record(base_ni);
  	if (IS_ERR(m)) {
  		err = PTR_ERR(m);
@@ -113,7 +113,7 @@ index 34fccfaa11c5..97e35cb358f4 100644
  }
  
  /*
-@@ -112,6 +112,7 @@ int ntfs_mft_record_check(const struct ntfs_volume *vol, struct mft_record *m,
+@@ -112,6 +112,7 @@ err_out:
  static inline struct mft_record *map_mft_record_folio(struct ntfs_inode *ni)
  {
  	loff_t i_size;
@@ -143,7 +143,7 @@ index 34fccfaa11c5..97e35cb358f4 100644
  	return m;
  }
  
-@@ -313,7 +314,9 @@ struct mft_record *map_extent_mft_record(struct ntfs_inode *base_ni, u64 mref,
+@@ -313,7 +314,9 @@ retry:
  			unmap_mft_record(ni);
  			ntfs_error(base_ni->vol->sb,
  					"Found stale extent mft reference! Corrupt filesystem. Run chkdsk.");
@@ -154,7 +154,7 @@ index 34fccfaa11c5..97e35cb358f4 100644
  		}
  map_err_out:
  		ntfs_error(base_ni->vol->sb,
-@@ -344,8 +347,9 @@ struct mft_record *map_extent_mft_record(struct ntfs_inode *base_ni, u64 mref,
+@@ -344,8 +347,9 @@ map_err_out:
  	if (seq_no && (le16_to_cpu(m->sequence_number) != seq_no)) {
  		ntfs_error(base_ni->vol->sb,
  				"Found stale extent mft reference! Corrupt filesystem. Run chkdsk.");
@@ -250,7 +250,7 @@ index 34fccfaa11c5..97e35cb358f4 100644
  	__le16 seq_no, usn;
  	bool record_formatted = false, from_reserve = false, tail_alloc = false;
  	bool reserve_created = false;
-@@ -2678,6 +2686,10 @@ int ntfs_mft_record_alloc(struct ntfs_volume *vol, const int mode,
+@@ -2678,6 +2686,10 @@ have_alloc_rec:
  			CASE_SENSITIVE, 0, NULL, 0, ctx);
  	if (unlikely(err)) {
  		ntfs_error(vol->sb, "Failed to find first attribute extent of mft data attribute.");
@@ -261,7 +261,7 @@ index 34fccfaa11c5..97e35cb358f4 100644
  		ntfs_attr_put_search_ctx(ctx);
  		unmap_mft_record(mft_ni);
  		goto undo_data_init;
-@@ -2754,7 +2766,7 @@ int ntfs_mft_record_alloc(struct ntfs_volume *vol, const int mode,
+@@ -2754,7 +2766,7 @@ mft_rec_already_initialized:
  			folio_unlock(folio);
  			kunmap_local(m);
  			folio_put(folio);
@@ -270,7 +270,7 @@ index 34fccfaa11c5..97e35cb358f4 100644
  			goto search_free_rec;
  		}
  		/*
-@@ -2910,9 +2922,12 @@ int ntfs_mft_record_alloc(struct ntfs_volume *vol, const int mode,
+@@ -2910,9 +2922,12 @@ undo_mftbmp_alloc:
  	if (!base_ni || base_ni->mft_no != FILE_MFT)
  		down_write(&vol->mftbmp_lock);
  undo_mftbmp_alloc_nolock:
@@ -285,7 +285,7 @@ index 34fccfaa11c5..97e35cb358f4 100644
  	}
  	if ((from_reserve || reserve_created) &&
  	    vol->mft_record_reserve_pos == bit + 1)
-@@ -2949,7 +2964,7 @@ int ntfs_mft_record_alloc(struct ntfs_volume *vol, const int mode,
+@@ -2949,7 +2964,7 @@ max_err_out:
  int ntfs_mft_record_free(struct ntfs_volume *vol, struct ntfs_inode *ni)
  {
  	u64 mft_no;
@@ -311,7 +311,7 @@ index 34fccfaa11c5..97e35cb358f4 100644
  	keep_reserved = mft_no >= FILE_reserved12 &&
  			mft_no <= FILE_reserved15 &&
  			base_ni->mft_no == FILE_MFT;
-@@ -3043,8 +3055,11 @@ int ntfs_mft_record_free(struct ntfs_volume *vol, struct ntfs_inode *ni)
+@@ -3043,8 +3055,11 @@ bitmap_rollback:
  	memalloc_flags = memalloc_nofs_save();
  	if (base_ni->mft_no != FILE_MFT)
  		down_write(&vol->mftbmp_lock);

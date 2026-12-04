@@ -1,4 +1,4 @@
-From 30cb7986176a2bdfc8f340fd5f21ea06e276bc27 Mon Sep 17 00:00:00 2001
+From ec275439374ba8528221054821d634ce71d071ef Mon Sep 17 00:00:00 2001
 From: Baolin Liu <liubaolin@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v7 04/31] ntfs: add filesystem metadata error reporting
@@ -16,7 +16,7 @@ When SB_ACTIVE is clear, record only the volume error state.
 Signed-off-by: Baolin Liu <liubaolin@kylinos.cn>
 ---
 Changes in v7:
-Rebase onto ntfs-next f674e4b6c315; retain the v6 logical change.
+Rebase onto ntfs-next 660cb7022966; retain the v6 logical change.
 
  fs/ntfs/inode.c  |  7 -------
  fs/ntfs/inode.h  |  8 ++++++++
@@ -25,10 +25,10 @@ Rebase onto ntfs-next f674e4b6c315; retain the v6 logical change.
  4 files changed, 40 insertions(+), 7 deletions(-)
 
 diff --git a/fs/ntfs/inode.c b/fs/ntfs/inode.c
-index 4fbdcd459652..fb7dcc657949 100644
+index 3aac1d7d310f..575280193955 100644
 --- a/fs/ntfs/inode.c
 +++ b/fs/ntfs/inode.c
-@@ -3575,13 +3575,6 @@ void ntfs_destroy_ext_inode(struct ntfs_inode *ni)
+@@ -3586,13 +3586,6 @@ void ntfs_destroy_ext_inode(struct ntfs_inode *ni)
  	kmem_cache_free(ntfs_inode_cache, ni);
  }
  
@@ -43,10 +43,10 @@ index 4fbdcd459652..fb7dcc657949 100644
  {
  	int err;
 diff --git a/fs/ntfs/inode.h b/fs/ntfs/inode.h
-index 7ea52c59c04b..3fcf5b761eab 100644
+index 8c1929bebe44..aebccb8a1413 100644
 --- a/fs/ntfs/inode.h
 +++ b/fs/ntfs/inode.h
-@@ -298,6 +298,14 @@ static inline bool ntfs_inode_is_named_stream(struct ntfs_inode *ni)
+@@ -301,6 +301,14 @@ static inline bool ntfs_inode_is_named_stream(struct ntfs_inode *ni)
  	return NInoAttr(ni) && ni->type == AT_DATA && ni->name_len;
  }
  

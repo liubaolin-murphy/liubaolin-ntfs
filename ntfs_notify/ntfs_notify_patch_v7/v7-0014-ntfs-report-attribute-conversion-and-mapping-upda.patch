@@ -1,4 +1,4 @@
-From f315edd5cee5fa80740871298343896da547c219 Mon Sep 17 00:00:00 2001
+From e8ef30101a6567fe29b305847e275443fed8c883 Mon Sep 17 00:00:00 2001
 From: Baolin Liu <liubaolin@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v7 14/31] ntfs: report attribute conversion and mapping update
@@ -22,6 +22,9 @@ still report unreported update failures, including ENOMEM and ENOSPC.
 Record synchronous conversion-write errors and report them after cleanup,
 retaining the resident value and the original I/O errno.
 
+Apply required-attribute corruption handling to data-size updates as well
+as initialized-size updates, preserving named-stream lookup semantics.
+
 Signed-off-by: Baolin Liu <liubaolin@kylinos.cn>
 ---
 Changes in v7:
@@ -30,14 +33,21 @@ cleanup exit. Classify an invalid conversion runlist as corruption.
 Propagate lower corruption reports through attribute-list update error
 exits. Keep unreported ENOMEM/ENOSPC failures available to callers that
 have changed metadata, and retain independent recovery reports.
+Cover missing required attributes in ntfs_attr_set_data_size(), preserving
+named-stream absence and lower-level errors. Report local corruption after
+releasing the search context.
 
- fs/ntfs/attrib.c   | 163 ++++++++++++++++++++++++++++++++++-----------
+Validation:
+- QEMU size-restoration injections cover missing DATA metadata and retained
+  EIO, ENOMEM and ENOSPC reports through the completed series.
+
+ fs/ntfs/attrib.c   | 174 ++++++++++++++++++++++++++++++++++-----------
  fs/ntfs/attrlist.c |  40 ++++++++---
  fs/ntfs/attrlist.h |   4 +-
- 3 files changed, 158 insertions(+), 49 deletions(-)
+ 3 files changed, 167 insertions(+), 51 deletions(-)
 
 diff --git a/fs/ntfs/attrib.c b/fs/ntfs/attrib.c
-index 439e026e6f2f..e86f82089ed7 100644
+index d365d339571a..0bea77144b6d 100644
 --- a/fs/ntfs/attrib.c
 +++ b/fs/ntfs/attrib.c
 @@ -2056,7 +2056,7 @@ static int ntfs_attr_write_conversion(struct ntfs_volume *vol, struct folio *fol
@@ -108,7 +118,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  		ntfs_error(vol->sb, "Failed to build mapping pairs, error code %i.",
  				err);
  		goto undo_err_out;
-@@ -2392,6 +2402,7 @@ static int __ntfs_attr_make_non_resident(struct ntfs_inode *ni, const u32 data_s
+@@ -2392,6 +2402,7 @@ undo_err_out:
  	/* Resize the resident part of the attribute record. */
  	err2 = ntfs_attr_record_resize(m, a, arec_size);
  	if (unlikely(err2)) {
@@ -116,7 +126,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  		/*
  		 * This cannot happen (well if memory corruption is at work it
  		 * could happen in theory), but deal with it as well as we can.
-@@ -2433,10 +2444,11 @@ static int __ntfs_attr_make_non_resident(struct ntfs_inode *ni, const u32 data_s
+@@ -2433,10 +2444,11 @@ undo_err_out:
  rl_err_out:
  	up_write(&ni->runlist.lock);
  	if (rl) {
@@ -130,7 +140,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  		}
  		kvfree(rl);
  folio_err_out:
-@@ -2452,6 +2464,8 @@ static int __ntfs_attr_make_non_resident(struct ntfs_inode *ni, const u32 data_s
+@@ -2452,6 +2464,8 @@ err_out:
  
  	if (err == -EINVAL)
  		err = -EIO;
@@ -155,7 +165,40 @@ index 439e026e6f2f..e86f82089ed7 100644
  
  	ctx->attr->data.non_resident.initialized_size = cpu_to_le64(new_size);
  	ni->initialized_size = new_size;
-@@ -2895,9 +2915,12 @@ int ntfs_attr_record_rm(struct ntfs_attr_search_ctx *ctx)
+@@ -2549,7 +2569,7 @@ int ntfs_attr_set_data_size(struct ntfs_inode *ni, loff_t new_size)
+ {
+ 	struct ntfs_attr_search_ctx *ctx;
+ 	struct ntfs_inode *base_ni = ntfs_base_inode(ni);
+-	int err = 0;
++	int err = 0, report_err = 0;
+ 
+ 	if (!NInoNonResident(ni) || new_size < ni->initialized_size ||
+ 	    new_size > ni->allocated_size)
+@@ -2561,8 +2581,13 @@ int ntfs_attr_set_data_size(struct ntfs_inode *ni, loff_t new_size)
+ 
+ 	err = ntfs_attr_lookup(ni->type, ni->name, ni->name_len,
+ 			       CASE_SENSITIVE, 0, NULL, 0, ctx);
+-	if (err)
++	if (err) {
++		if (err == -ENOENT && !ntfs_inode_is_named_stream(ni)) {
++			err = -EFSCORRUPTED;
++			report_err = err;
++		}
+ 		goto out_ctx;
++	}
+ 
+ 	ctx->attr->data.non_resident.data_size = cpu_to_le64(new_size);
+ 	ni->data_size = new_size;
+@@ -2572,6 +2597,8 @@ int ntfs_attr_set_data_size(struct ntfs_inode *ni, loff_t new_size)
+ 	mark_mft_record_dirty(ctx->ntfs_ino);
+ out_ctx:
+ 	ntfs_attr_put_search_ctx(ctx);
++	if (report_err)
++		ntfs_report_file_metadata_error(VFS_I(base_ni), report_err);
+ 	return err;
+ }
+ 
+@@ -2932,9 +2959,12 @@ int ntfs_attr_record_rm(struct ntfs_attr_search_ctx *ctx)
  	 * delete $ATTRIBUTE_LIST itself.
  	 */
  	if (NInoAttrList(base_ni) && type != AT_ATTRIBUTE_LIST) {
@@ -170,7 +213,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  			ntfs_debug("Couldn't delete record from $ATTRIBUTE_LIST.\n");
  			goto out;
  		}
-@@ -3886,6 +3909,7 @@ static int ntfs_attr_update_meta(struct attr_record *a, struct ntfs_inode *ni,
+@@ -3923,6 +3953,7 @@ static int ntfs_attr_update_meta(struct attr_record *a, struct ntfs_inode *ni,
  		struct mft_record *m, struct ntfs_attr_search_ctx *ctx,
  		struct ntfs_inode *locked_ni, bool defer_attrlist)
  {
@@ -178,7 +221,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  	int sparse, err = 0;
  	struct ntfs_inode *base_ni;
  	struct super_block *sb = ni->vol->sb;
-@@ -3905,7 +3929,8 @@ static int ntfs_attr_update_meta(struct attr_record *a, struct ntfs_inode *ni,
+@@ -3942,7 +3973,8 @@ static int ntfs_attr_update_meta(struct attr_record *a, struct ntfs_inode *ni,
  
  	sparse = ntfs_rl_sparse(ni->runlist.rl);
  	if (sparse < 0) {
@@ -188,7 +231,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  		goto out;
  	}
  
-@@ -3919,6 +3944,7 @@ static int ntfs_attr_update_meta(struct attr_record *a, struct ntfs_inode *ni,
+@@ -3956,6 +3988,7 @@ static int ntfs_attr_update_meta(struct attr_record *a, struct ntfs_inode *ni,
  		if ((le32_to_cpu(a->length) -
  		     le16_to_cpu(a->data.non_resident.mapping_pairs_offset) == 8) &&
  		    !(le32_to_cpu(m->bytes_allocated) - le32_to_cpu(m->bytes_in_use))) {
@@ -196,7 +239,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  
  			if (defer_attrlist)
  				return -ENOSPC;
-@@ -3935,16 +3961,22 @@ static int ntfs_attr_update_meta(struct attr_record *a, struct ntfs_inode *ni,
+@@ -3972,16 +4005,22 @@ static int ntfs_attr_update_meta(struct attr_record *a, struct ntfs_inode *ni,
  				goto out;
  			}
  
@@ -222,7 +265,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  			goto out;
  		}
  
-@@ -3988,7 +4020,8 @@ static int ntfs_attr_update_meta(struct attr_record *a, struct ntfs_inode *ni,
+@@ -4025,7 +4064,8 @@ static int ntfs_attr_update_meta(struct attr_record *a, struct ntfs_inode *ni,
  
  		new_compr_size = ntfs_rl_get_compressed_size(ni->vol, ni->runlist.rl);
  		if (new_compr_size < 0) {
@@ -232,7 +275,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  			goto out;
  		}
  
-@@ -4007,6 +4040,8 @@ static int ntfs_attr_update_meta(struct attr_record *a, struct ntfs_inode *ni,
+@@ -4044,6 +4084,8 @@ static int ntfs_attr_update_meta(struct attr_record *a, struct ntfs_inode *ni,
  	if (ni->type == AT_DATA && ni->name == AT_UNNAMED)
  		NInoSetFileNameDirty(ni);
  out:
@@ -241,7 +284,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  	return err;
  }
  
-@@ -4031,12 +4066,14 @@ static int __ntfs_attr_update_mapping_pairs(struct ntfs_inode *ni,
+@@ -4068,12 +4110,14 @@ static int __ntfs_attr_update_mapping_pairs(struct ntfs_inode *ni,
  					    struct ntfs_inode *locked_ni,
  					    bool defer_attrlist)
  {
@@ -256,7 +299,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  	bool finished_build;
  	bool first_updated = false;
  	struct super_block *sb;
-@@ -4099,8 +4136,9 @@ static int __ntfs_attr_update_mapping_pairs(struct ntfs_inode *ni,
+@@ -4136,8 +4180,9 @@ retry:
  			 */
  			first_lcn = ntfs_rl_vcn_to_lcn(ni->runlist.rl, stop_vcn);
  			if (first_lcn == LCN_EINVAL) {
@@ -267,7 +310,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  				goto put_err_out;
  			}
  			if (first_lcn == LCN_ENOENT ||
-@@ -4151,6 +4189,8 @@ static int __ntfs_attr_update_mapping_pairs(struct ntfs_inode *ni,
+@@ -4188,6 +4233,8 @@ retry:
  				stop_vcn, -1, exp_max_mp_size);
  		if (mp_size <= 0) {
  			err = mp_size;
@@ -276,7 +319,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  			ntfs_error(sb, "%s: get MP size failed", __func__);
  			goto put_err_out;
  		}
-@@ -4172,8 +4212,7 @@ static int __ntfs_attr_update_mapping_pairs(struct ntfs_inode *ni,
+@@ -4209,8 +4256,7 @@ retry:
  							cur_max_mp_size);
  				if (err)
  					return err;
@@ -286,7 +329,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  				if (err)
  					return err;
  				goto retry;
-@@ -4186,9 +4225,10 @@ static int __ntfs_attr_update_mapping_pairs(struct ntfs_inode *ni,
+@@ -4223,9 +4269,10 @@ retry:
  					goto put_err_out;
  				}
  				ntfs_attr_put_search_ctx(ctx);
@@ -299,7 +342,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  				}
  				goto retry;
  			}
-@@ -4205,8 +4245,9 @@ static int __ntfs_attr_update_mapping_pairs(struct ntfs_inode *ni,
+@@ -4242,8 +4289,9 @@ retry:
  		if (((mp_size + 7) & ~7) != cur_max_mp_size) {
  			if (ntfs_attr_record_resize(m, a,
  					le16_to_cpu(a->data.non_resident.mapping_pairs_offset) +
@@ -310,7 +353,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  				ntfs_error(sb, "Failed to resize attribute");
  				goto put_err_out;
  			}
-@@ -4226,7 +4267,7 @@ static int __ntfs_attr_update_mapping_pairs(struct ntfs_inode *ni,
+@@ -4263,7 +4311,7 @@ retry:
  		if ((ctx->ntfs_ino->nr_extents == -1 || NInoAttrList(ctx->ntfs_ino)) &&
  		    ctx->attr->type != AT_ATTRIBUTE_LIST) {
  			ctx->al_entry->lowest_vcn = cpu_to_le64(stop_vcn);
@@ -319,7 +362,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  			if (err)
  				goto put_err_out;
  		}
-@@ -4241,6 +4282,8 @@ static int __ntfs_attr_update_mapping_pairs(struct ntfs_inode *ni,
+@@ -4278,6 +4326,8 @@ retry:
  		if (!err)
  			finished_build = true;
  		if (!finished_build && err != -ENOSPC) {
@@ -328,7 +371,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  			ntfs_error(sb, "Failed to build mapping pairs");
  			goto put_err_out;
  		}
-@@ -4274,6 +4317,10 @@ static int __ntfs_attr_update_mapping_pairs(struct ntfs_inode *ni,
+@@ -4311,6 +4361,10 @@ retry:
  				NInoSetFileNameDirty(ni);
  			mark_mft_record_dirty(ctx->ntfs_ino);
  		} else {
@@ -339,7 +382,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  			ntfs_error(sb, "Failed to update sizes in base extent\n");
  			goto put_err_out;
  		}
-@@ -4327,10 +4374,14 @@ static int __ntfs_attr_update_mapping_pairs(struct ntfs_inode *ni,
+@@ -4364,10 +4418,14 @@ retry:
  		m = map_mft_record(ext_ni);
  		if (IS_ERR(m)) {
  			ntfs_error(sb, "Could not map new MFT record");
@@ -356,7 +399,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  			ext_ni = NULL;
  			goto put_err_out;
  		}
-@@ -4352,6 +4403,8 @@ static int __ntfs_attr_update_mapping_pairs(struct ntfs_inode *ni,
+@@ -4389,6 +4447,8 @@ retry:
  			unmap_mft_record(ext_ni);
  			ntfs_inode_close(ext_ni);
  			err = mp_size;
@@ -365,7 +408,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  			ntfs_error(sb, "%s: get mp size failed", __func__);
  			goto put_err_out;
  		}
-@@ -4364,8 +4417,12 @@ static int __ntfs_attr_update_mapping_pairs(struct ntfs_inode *ni,
+@@ -4401,8 +4461,12 @@ retry:
  		if (err < 0) {
  			ntfs_error(sb, "Could not add attribute extent");
  			unmap_mft_record(ext_ni);
@@ -379,7 +422,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  			ntfs_inode_close(ext_ni);
  			goto put_err_out;
  		}
-@@ -4376,10 +4433,16 @@ static int __ntfs_attr_update_mapping_pairs(struct ntfs_inode *ni,
+@@ -4413,10 +4477,16 @@ retry:
  				mp_size, start_rl, stop_vcn, -1, &stop_vcn, &start_rl,
  				&de_cnt);
  		if (err < 0 && err != -ENOSPC) {
@@ -397,7 +440,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  			goto put_err_out;
  		}
  		a->data.non_resident.highest_vcn = cpu_to_le64(stop_vcn - 1);
-@@ -4399,6 +4462,8 @@ static int __ntfs_attr_update_mapping_pairs(struct ntfs_inode *ni,
+@@ -4436,6 +4506,8 @@ out:
  put_err_out:
  	if (ctx)
  		ntfs_attr_put_search_ctx(ctx);
@@ -406,7 +449,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  	return err;
  }
  
-@@ -4490,7 +4555,8 @@ static int ntfs_attr_make_resident(struct ntfs_inode *ni, struct ntfs_attr_searc
+@@ -4527,7 +4599,8 @@ static int ntfs_attr_make_resident(struct ntfs_inode *ni, struct ntfs_attr_searc
  		 * already checked that attribute fits MFT record).
  		 */
  		ntfs_error(ctx->ntfs_ino->vol->sb, "BUG! Failed to resize attribute record. ");
@@ -416,7 +459,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  	}
  
  	/* Convert the attribute record to describe a resident attribute. */
-@@ -4518,6 +4584,7 @@ static int ntfs_attr_make_resident(struct ntfs_inode *ni, struct ntfs_attr_searc
+@@ -4555,6 +4628,7 @@ static int ntfs_attr_make_resident(struct ntfs_inode *ni, struct ntfs_attr_searc
  	 */
  	freed = ntfs_cluster_free(ni, 0, -1, ctx);
  	if (freed < 0) {
@@ -424,7 +467,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  		ntfs_error(sb, "Eeek! Failed to release allocated clusters");
  		ntfs_debug("Ignoring error and leaving behind wasted clusters.\n");
  	}
-@@ -5557,6 +5624,7 @@ int ntfs_attr_map_cluster(struct ntfs_inode *ni, s64 vcn_start, s64 *lcn_start,
+@@ -5594,6 +5668,7 @@ int ntfs_attr_map_cluster(struct ntfs_inode *ni, s64 vcn_start, s64 *lcn_start,
  		s64 *lcn_count, s64 max_clu_count, bool *balloc, bool update_mp,
  		bool skip_holes)
  {
@@ -432,7 +475,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  	struct ntfs_inode *base_ni = ntfs_base_inode(ni);
  	struct ntfs_volume *vol = ni->vol;
  	struct ntfs_attr_search_ctx *ctx;
-@@ -5564,7 +5632,7 @@ int ntfs_attr_map_cluster(struct ntfs_inode *ni, s64 vcn_start, s64 *lcn_start,
+@@ -5601,7 +5676,7 @@ int ntfs_attr_map_cluster(struct ntfs_inode *ni, s64 vcn_start, s64 *lcn_start,
  	struct runlist_element *old_rl = NULL;
  	s64 vcn = vcn_start, lcn, clu_count;
  	s64 lcn_seek_from = -1;
@@ -441,7 +484,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  	size_t new_rl_count, old_rl_count;
  
  	err = ntfs_attr_map_whole_runlist(ni);
-@@ -5580,6 +5648,10 @@ int ntfs_attr_map_cluster(struct ntfs_inode *ni, s64 vcn_start, s64 *lcn_start,
+@@ -5617,6 +5692,10 @@ int ntfs_attr_map_cluster(struct ntfs_inode *ni, s64 vcn_start, s64 *lcn_start,
  	err = ntfs_attr_lookup(ni->type, ni->name, ni->name_len,
  			CASE_SENSITIVE, vcn, NULL, 0, ctx);
  	if (err) {
@@ -452,7 +495,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  		ntfs_error(vol->sb,
  			   "ntfs_attr_lookup failed, ntfs inode(mft_no : %llu) type : 0x%x, err : %d",
  			   ni->mft_no, ni->type, err);
-@@ -5605,10 +5677,12 @@ int ntfs_attr_map_cluster(struct ntfs_inode *ni, s64 vcn_start, s64 *lcn_start,
+@@ -5642,10 +5721,12 @@ int ntfs_attr_map_cluster(struct ntfs_inode *ni, s64 vcn_start, s64 *lcn_start,
  		}
  	} else {
  		WARN_ON(lcn == LCN_RL_NOT_MAPPED);
@@ -468,7 +511,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  		goto out;
  	}
  
-@@ -5660,10 +5734,11 @@ int ntfs_attr_map_cluster(struct ntfs_inode *ni, s64 vcn_start, s64 *lcn_start,
+@@ -5697,10 +5778,11 @@ int ntfs_attr_map_cluster(struct ntfs_inode *ni, s64 vcn_start, s64 *lcn_start,
  			 old_rl_count * sizeof(*old_rl), GFP_NOFS);
  	if (!old_rl) {
  		err = -ENOMEM;
@@ -482,7 +525,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  		}
  		kvfree(rlc);
  		goto out;
-@@ -5673,8 +5748,15 @@ int ntfs_attr_map_cluster(struct ntfs_inode *ni, s64 vcn_start, s64 *lcn_start,
+@@ -5710,8 +5792,15 @@ int ntfs_attr_map_cluster(struct ntfs_inode *ni, s64 vcn_start, s64 *lcn_start,
  	if (IS_ERR(rl)) {
  		ntfs_error(vol->sb, "Failed to merge runlists");
  		err = PTR_ERR(rl);
@@ -499,7 +542,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  		kvfree(rlc);
  		goto out;
  	}
-@@ -5699,7 +5781,10 @@ int ntfs_attr_map_cluster(struct ntfs_inode *ni, s64 vcn_start, s64 *lcn_start,
+@@ -5736,7 +5825,10 @@ int ntfs_attr_map_cluster(struct ntfs_inode *ni, s64 vcn_start, s64 *lcn_start,
  			if (freed < 0 || freed != clu_count) {
  				ntfs_error(vol->sb,
  					   "Failed to free cluster allocation. Leaving inconsistent metadata.\n");
@@ -511,7 +554,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  				goto out;
  			}
  
-@@ -5711,11 +5796,11 @@ int ntfs_attr_map_cluster(struct ntfs_inode *ni, s64 vcn_start, s64 *lcn_start,
+@@ -5748,11 +5840,11 @@ int ntfs_attr_map_cluster(struct ntfs_inode *ni, s64 vcn_start, s64 *lcn_start,
  			ni->runlist.rl = old_rl;
  			ni->runlist.count = old_rl_count;
  			old_rl = NULL;
@@ -526,7 +569,7 @@ index 439e026e6f2f..e86f82089ed7 100644
  			}
  		}
  	} else {
-@@ -5730,6 +5815,8 @@ int ntfs_attr_map_cluster(struct ntfs_inode *ni, s64 vcn_start, s64 *lcn_start,
+@@ -5767,6 +5859,8 @@ int ntfs_attr_map_cluster(struct ntfs_inode *ni, s64 vcn_start, s64 *lcn_start,
  out:
  	kvfree(old_rl);
  	ntfs_attr_put_search_ctx(ctx);
@@ -539,7 +582,7 @@ diff --git a/fs/ntfs/attrlist.c b/fs/ntfs/attrlist.c
 index fb081b296ff0..70292d62ab38 100644
 --- a/fs/ntfs/attrlist.c
 +++ b/fs/ntfs/attrlist.c
-@@ -210,14 +210,22 @@ static int ntfs_attrlist_repack(struct inode *attr_vi,
+@@ -210,14 +210,22 @@ out_free_data:
  	return err;
  }
  
@@ -638,7 +681,7 @@ index fb081b296ff0..70292d62ab38 100644
  }
  
  /*
-@@ -469,18 +488,21 @@ int ntfs_attrlist_entry_add(struct ntfs_inode *ni, struct attr_record *attr)
+@@ -469,18 +488,21 @@ err_out:
  /*
   * ntfs_attrlist_entry_rm - remove an attribute list attribute entry
   * @ctx:	attribute search context describing the attribute list entry

@@ -1,4 +1,4 @@
-From e5d1fac0edfd5569588510c5c39244ae715186ab Mon Sep 17 00:00:00 2001
+From 9f8946c55fde7984dfab64dc1522a7dc1f491d9f Mon Sep 17 00:00:00 2001
 From: Dandan Wu <wudandan@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v7 20/31] ntfs: report directory lookup and metadata
@@ -17,7 +17,7 @@ Reviewed-by: Baolin Liu <liubaolin@kylinos.cn>
 Signed-off-by: Dandan Wu <wudandan@kylinos.cn>
 ---
 Changes in v7:
-Rebase onto ntfs-next f674e4b6c315; retain the v6 logical change.
+Rebase onto ntfs-next 660cb7022966; retain the v6 logical change.
 
  fs/ntfs/dir.c     | 78 ++++++++++++++++++++++++++++++++---------------
  fs/ntfs/reparse.c |  9 ++++--
@@ -25,7 +25,7 @@ Rebase onto ntfs-next f674e4b6c315; retain the v6 logical change.
  3 files changed, 61 insertions(+), 28 deletions(-)
 
 diff --git a/fs/ntfs/dir.c b/fs/ntfs/dir.c
-index 69ed34fff23f..faaf28fadea3 100644
+index 95fc7f90c656..43260c42d5b1 100644
 --- a/fs/ntfs/dir.c
 +++ b/fs/ntfs/dir.c
 @@ -24,10 +24,12 @@
@@ -52,7 +52,7 @@ index 69ed34fff23f..faaf28fadea3 100644
  	struct ntfs_volume *vol = dir_ni->vol;
  	struct super_block *sb = vol->sb;
  	struct inode *ia_vi = NULL;
-@@ -113,7 +116,8 @@ u64 ntfs_lookup_inode_by_name(struct ntfs_inode *dir_ni, const __le16 *uname,
+@@ -114,7 +117,8 @@ u64 ntfs_lookup_inode_by_name(struct ntfs_inode *dir_ni, const __le16 *uname,
  			ntfs_error(sb,
  				"Index root attribute missing in directory inode 0x%llx.",
  				dir_ni->mft_no);
@@ -62,7 +62,7 @@ index 69ed34fff23f..faaf28fadea3 100644
  		}
  		goto err_out;
  	}
-@@ -187,7 +191,7 @@ u64 ntfs_lookup_inode_by_name(struct ntfs_inode *dir_ni, const __le16 *uname,
+@@ -188,7 +192,7 @@ found_it:
  			mref = le64_to_cpu(ie->data.dir.indexed_file);
  			ntfs_attr_put_search_ctx(ctx);
  			unmap_mft_record(dir_ni);
@@ -71,7 +71,7 @@ index 69ed34fff23f..faaf28fadea3 100644
  		}
  		/*
  		 * For a case insensitive mount, we also perform a case
-@@ -282,7 +286,7 @@ u64 ntfs_lookup_inode_by_name(struct ntfs_inode *dir_ni, const __le16 *uname,
+@@ -284,7 +288,7 @@ found_it:
  		if (name) {
  			ntfs_attr_put_search_ctx(ctx);
  			unmap_mft_record(dir_ni);
@@ -80,7 +80,7 @@ index 69ed34fff23f..faaf28fadea3 100644
  		}
  		ntfs_debug("Entry not found.");
  		err = -ENOENT;
-@@ -320,8 +324,7 @@ u64 ntfs_lookup_inode_by_name(struct ntfs_inode *dir_ni, const __le16 *uname,
+@@ -322,8 +326,7 @@ descend_into_child_node:
  		ntfs_error(sb,
  			"Child node vcn %lld is outside $INDEX_ALLOCATION in directory inode 0x%llx.",
  			vcn, dir_ni->mft_no);
@@ -90,7 +90,7 @@ index 69ed34fff23f..faaf28fadea3 100644
  	}
  	/*
  	 * Convert vcn to index into the index allocation attribute in units
-@@ -334,6 +337,8 @@ u64 ntfs_lookup_inode_by_name(struct ntfs_inode *dir_ni, const __le16 *uname,
+@@ -336,6 +339,8 @@ descend_into_child_node:
  		ntfs_error(sb, "Failed to map directory index page, error %ld.",
  				-PTR_ERR(folio));
  		err = PTR_ERR(folio);
@@ -99,7 +99,7 @@ index 69ed34fff23f..faaf28fadea3 100644
  		goto err_out;
  	}
  
-@@ -358,14 +363,14 @@ u64 ntfs_lookup_inode_by_name(struct ntfs_inode *dir_ni, const __le16 *uname,
+@@ -360,14 +365,14 @@ fast_descend_into_child_node:
  		ntfs_error(sb,
  			"Out of bounds check failed. Corrupt directory inode 0x%llx or driver bug.",
  			dir_ni->mft_no);
@@ -116,7 +116,7 @@ index 69ed34fff23f..faaf28fadea3 100644
  	}
  	err = post_read_mst_fixup((struct ntfs_record *)ia,
  				  dir_ni->itype.index.block_size);
-@@ -373,14 +378,14 @@ u64 ntfs_lookup_inode_by_name(struct ntfs_inode *dir_ni, const __le16 *uname,
+@@ -375,14 +380,14 @@ fast_descend_into_child_node:
  		ntfs_error(sb,
  			   "MST fixup failed for index block vcn %lld in directory inode 0x%llx.",
  			   vcn, dir_ni->mft_no);
@@ -133,7 +133,7 @@ index 69ed34fff23f..faaf28fadea3 100644
  	index_end = (u8 *)&ia->index + le32_to_cpu(ia->index.index_length);
  	/* The first index entry. */
  	ie = (struct index_entry *)((u8 *)&ia->index +
-@@ -399,7 +404,7 @@ u64 ntfs_lookup_inode_by_name(struct ntfs_inode *dir_ni, const __le16 *uname,
+@@ -401,7 +406,7 @@ fast_descend_into_child_node:
  			break;
  		/* Key length should not be zero if it is not last entry. */
  		if (!ie->key_length)
@@ -142,7 +142,7 @@ index 69ed34fff23f..faaf28fadea3 100644
  		/*
  		 * We perform a case sensitive comparison and if that matches
  		 * we are done and return the mft reference of the inode (i.e.
-@@ -443,7 +448,7 @@ u64 ntfs_lookup_inode_by_name(struct ntfs_inode *dir_ni, const __le16 *uname,
+@@ -445,7 +450,7 @@ found_it2:
  			mref = le64_to_cpu(ie->data.dir.indexed_file);
  			kfree(kaddr);
  			iput(ia_vi);
@@ -151,7 +151,7 @@ index 69ed34fff23f..faaf28fadea3 100644
  		}
  		/*
  		 * For a case insensitive mount, we also perform a case
-@@ -538,7 +543,7 @@ u64 ntfs_lookup_inode_by_name(struct ntfs_inode *dir_ni, const __le16 *uname,
+@@ -541,7 +546,7 @@ found_it2:
  			ntfs_error(sb,
  				"Index entry with child node found in a leaf node in directory inode 0x%llx.",
  				dir_ni->mft_no);
@@ -160,7 +160,7 @@ index 69ed34fff23f..faaf28fadea3 100644
  		}
  		/* Child node present, descend into it. */
  		old_vcn = vcn;
-@@ -558,7 +563,7 @@ u64 ntfs_lookup_inode_by_name(struct ntfs_inode *dir_ni, const __le16 *uname,
+@@ -561,7 +566,7 @@ found_it2:
  		}
  		ntfs_error(sb, "Negative child node vcn in directory inode 0x%llx.",
  				dir_ni->mft_no);
@@ -169,7 +169,7 @@ index 69ed34fff23f..faaf28fadea3 100644
  	}
  	/*
  	 * No child node present, return -ENOENT, unless we have got a matching
-@@ -568,15 +573,19 @@ u64 ntfs_lookup_inode_by_name(struct ntfs_inode *dir_ni, const __le16 *uname,
+@@ -571,15 +576,19 @@ found_it2:
  	if (name) {
  		kfree(kaddr);
  		iput(ia_vi);
@@ -191,7 +191,7 @@ index 69ed34fff23f..faaf28fadea3 100644
  	if (ctx)
  		ntfs_attr_put_search_ctx(ctx);
  	if (m)
-@@ -585,8 +594,11 @@ u64 ntfs_lookup_inode_by_name(struct ntfs_inode *dir_ni, const __le16 *uname,
+@@ -588,8 +597,11 @@ err_out:
  	*res = NULL;
  	if (!IS_ERR_OR_NULL(ia_vi))
  		iput(ia_vi);
@@ -203,7 +203,7 @@ index 69ed34fff23f..faaf28fadea3 100644
  	ntfs_error(sb, "Corrupt directory.  Aborting lookup.");
  	goto err_out;
  }
-@@ -654,7 +666,7 @@ static inline int ntfs_filldir(struct ntfs_volume *vol,
+@@ -657,7 +669,7 @@ static inline int ntfs_filldir(struct ntfs_volume *vol,
  	}
  	mref = MREF_LE(ie->data.dir.indexed_file);
  	if (ie->key.file_name.file_attributes & FILE_ATTR_REPARSE_POINT)
@@ -212,7 +212,7 @@ index 69ed34fff23f..faaf28fadea3 100644
  	else if (ie->key.file_name.file_attributes &
  			FILE_ATTR_DUP_FILE_NAME_INDEX_PRESENT)
  		dt_type = DT_DIR;
-@@ -742,6 +754,7 @@ static int ntfs_ia_blocks_readahead(struct ntfs_inode *ia_ni, loff_t pos)
+@@ -745,6 +757,7 @@ static int ntfs_ia_blocks_readahead(struct ntfs_inode *ia_ni, loff_t pos)
  
  static int ntfs_readdir(struct file *file, struct dir_context *actor)
  {
@@ -220,7 +220,7 @@ index 69ed34fff23f..faaf28fadea3 100644
  	struct inode *vdir = file_inode(file);
  	struct super_block *sb = vdir->i_sb;
  	struct ntfs_inode *ndir = NTFS_I(vdir);
-@@ -858,12 +871,16 @@ static int ntfs_readdir(struct file *file, struct dir_context *actor)
+@@ -861,12 +874,16 @@ static int ntfs_readdir(struct file *file, struct dir_context *actor)
  	}
  
  	/* Find the index root attribute in the mft record. */
@@ -240,7 +240,7 @@ index 69ed34fff23f..faaf28fadea3 100644
  		goto out;
  	}
  
-@@ -881,7 +898,8 @@ static int ntfs_readdir(struct file *file, struct dir_context *actor)
+@@ -884,7 +901,8 @@ static int ntfs_readdir(struct file *file, struct dir_context *actor)
  	if (ictx->block_size < NTFS_BLOCK_SIZE) {
  		ntfs_error(sb, "Index block size (%d) is smaller than the sector size (%d)",
  				ictx->block_size, NTFS_BLOCK_SIZE);
@@ -250,7 +250,7 @@ index 69ed34fff23f..faaf28fadea3 100644
  		goto out;
  	}
  
-@@ -1047,6 +1065,8 @@ static int ntfs_readdir(struct file *file, struct dir_context *actor)
+@@ -1050,6 +1068,8 @@ out:
  	kfree(nir);
  	kfree(ra);
  	mutex_unlock(&ndir->mrec_lock);
@@ -259,7 +259,7 @@ index 69ed34fff23f..faaf28fadea3 100644
  	return err;
  }
  
-@@ -1068,6 +1088,11 @@ int ntfs_check_empty_dir(struct ntfs_inode *ni, struct mft_record *ni_mrec)
+@@ -1071,6 +1091,11 @@ int ntfs_check_empty_dir(struct ntfs_inode *ni, struct mft_record *ni_mrec)
  	ret = ntfs_attr_lookup(AT_INDEX_ROOT, I30, 4, CASE_SENSITIVE, 0, NULL,
  				0, ctx);
  	if (ret) {
@@ -271,7 +271,7 @@ index 69ed34fff23f..faaf28fadea3 100644
  		ntfs_error(ni->vol->sb, "Index root attribute missing in directory inode %llu",
  				ni->mft_no);
  		ntfs_attr_put_search_ctx(ctx);
-@@ -1172,8 +1197,13 @@ static int ntfs_dir_fsync(struct file *filp, loff_t start, loff_t end,
+@@ -1175,8 +1200,13 @@ static int ntfs_dir_fsync(struct file *filp, loff_t start, loff_t end,
  			continue;
  
  		parent_vi = ntfs_iget(vi->i_sb, MREF_LE(fn->parent_directory));
@@ -290,7 +290,7 @@ diff --git a/fs/ntfs/reparse.c b/fs/ntfs/reparse.c
 index 775e96a43771..f6cac20081e1 100644
 --- a/fs/ntfs/reparse.c
 +++ b/fs/ntfs/reparse.c
-@@ -396,16 +396,19 @@ int ntfs_parse_reparse(struct ntfs_inode *ni, unsigned int *mode)
+@@ -396,16 +396,19 @@ out:
  	return err;
  }
  

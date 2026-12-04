@@ -1,4 +1,4 @@
-From f2897da4fe8aaf7fb429af564df76c7ec6814061 Mon Sep 17 00:00:00 2001
+From af4ba05a6345941849791a75e1dddd19006ffd0d Mon Sep 17 00:00:00 2001
 From: Baolin Liu <liubaolin@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v7 08/31] ntfs: report runlist and cluster allocation metadata
@@ -17,7 +17,7 @@ failed extent lookup as proof that the remaining extents are missing.
 Signed-off-by: Baolin Liu <liubaolin@kylinos.cn>
 ---
 Changes in v7:
-Rebase onto ntfs-next f674e4b6c315; retain the v6 logical change.
+Rebase onto ntfs-next 660cb7022966; retain the v6 logical change.
 
  fs/ntfs/aops.c     |   2 +-
  fs/ntfs/attrib.c   | 123 +++++++++++++++++++++++++++++++++++----------
@@ -41,7 +41,7 @@ index d02d8dde833e..72cc0f706372 100644
  		 * Otherwise older gcc (at least on some architectures) will
  		 * try to use __cmpdi2() which is of course not available in
 diff --git a/fs/ntfs/attrib.c b/fs/ntfs/attrib.c
-index 6ee6b6bcac1d..e584fb961666 100644
+index c192333be83c..f5949ec8c346 100644
 --- a/fs/ntfs/attrib.c
 +++ b/fs/ntfs/attrib.c
 @@ -86,6 +86,7 @@ __le16 AT_UNNAMED[] = { cpu_to_le16('\0') };
@@ -116,7 +116,7 @@ index 6ee6b6bcac1d..e584fb961666 100644
  		ni->runlist.rl = rl;
  		ni->runlist.count = new_rl_count;
  	}
-@@ -296,6 +311,8 @@ int ntfs_map_runlist_nolock(struct ntfs_inode *ni, s64 vcn, struct ntfs_attr_sea
+@@ -296,6 +311,8 @@ retry_map:
  		if (put_this_folio)
  			folio_put(put_this_folio);
  	}
@@ -134,7 +134,7 @@ index 6ee6b6bcac1d..e584fb961666 100644
  		rl = ni->runlist.rl;
  	}
  
-@@ -358,12 +375,11 @@ struct runlist_element *ntfs_attr_vcn_to_rl(struct ntfs_inode *ni, s64 vcn, s64
+@@ -358,12 +375,11 @@ remap_rl:
  	/*
  	 * Neither the runlist nor the retry mapped @vcn, e.g. because the
  	 * extent mft record holding it is corrupt or because the mapping
@@ -152,7 +152,7 @@ index 6ee6b6bcac1d..e584fb961666 100644
  	 */
  	if (*lcn <= LCN_RL_NOT_MAPPED) {
  		unsigned long flags;
-@@ -372,8 +388,12 @@ struct runlist_element *ntfs_attr_vcn_to_rl(struct ntfs_inode *ni, s64 vcn, s64
+@@ -372,8 +388,12 @@ remap_rl:
  		read_lock_irqsave(&ni->size_lock, flags);
  		allocated_size = ni->allocated_size;
  		read_unlock_irqrestore(&ni->size_lock, flags);
@@ -167,7 +167,7 @@ index 6ee6b6bcac1d..e584fb961666 100644
  	}
  
  	return rl;
-@@ -402,7 +422,8 @@ struct runlist_element *ntfs_attr_vcn_to_rl(struct ntfs_inode *ni, s64 vcn, s64
+@@ -402,7 +422,8 @@ remap_rl:
   *  LCN_HOLE	Hole / not allocated on disk.
   *  LCN_ENOENT	There is no such vcn in the runlist, i.e. @vcn is out of bounds.
   *  LCN_ENOMEM	Not enough memory to map runlist.
@@ -177,7 +177,7 @@ index 6ee6b6bcac1d..e584fb961666 100644
   *
   * Locking: - The runlist must be locked on entry and is left locked on return.
   *	    - If @write_locked is 'false', i.e. the runlist is locked for reading,
-@@ -412,6 +433,7 @@ struct runlist_element *ntfs_attr_vcn_to_rl(struct ntfs_inode *ni, s64 vcn, s64
+@@ -412,6 +433,7 @@ remap_rl:
  s64 ntfs_attr_vcn_to_lcn_nolock(struct ntfs_inode *ni, const s64 vcn,
  		const bool write_locked)
  {
@@ -185,7 +185,7 @@ index 6ee6b6bcac1d..e584fb961666 100644
  	s64 lcn;
  	unsigned long flags;
  	bool is_retry = false;
-@@ -435,8 +457,10 @@ s64 ntfs_attr_vcn_to_lcn_nolock(struct ntfs_inode *ni, const s64 vcn,
+@@ -435,8 +457,10 @@ retry_remap:
  		return lcn;
  	}
  	if (lcn != LCN_RL_NOT_MAPPED) {
@@ -198,7 +198,7 @@ index 6ee6b6bcac1d..e584fb961666 100644
  	} else if (!is_retry) {
  		int err;
  
-@@ -463,12 +487,28 @@ s64 ntfs_attr_vcn_to_lcn_nolock(struct ntfs_inode *ni, const s64 vcn,
+@@ -463,12 +487,28 @@ retry_remap:
  			lcn = LCN_ENOENT;
  		else if (err == -ENOMEM)
  			lcn = LCN_ENOMEM;
@@ -235,7 +235,7 @@ index 6ee6b6bcac1d..e584fb961666 100644
  	unsigned long flags;
  	struct runlist_element *rl;
  	int err = 0;
-@@ -586,8 +627,10 @@ struct runlist_element *ntfs_attr_find_vcn_nolock(struct ntfs_inode *ni, const s
+@@ -586,8 +627,10 @@ retry_remap:
  			err = PTR_ERR(rl);
  		else if (rl->lcn >= LCN_HOLE)
  			return rl;
@@ -248,7 +248,7 @@ index 6ee6b6bcac1d..e584fb961666 100644
  	}
  	if (!err && !is_retry) {
  		/*
-@@ -609,10 +652,23 @@ struct runlist_element *ntfs_attr_find_vcn_nolock(struct ntfs_inode *ni, const s
+@@ -609,10 +652,23 @@ retry_remap:
  		}
  		if (err == -EINVAL)
  			err = -EIO;
@@ -274,7 +274,7 @@ index 6ee6b6bcac1d..e584fb961666 100644
  	return ERR_PTR(err);
  }
  
-@@ -3400,6 +3456,7 @@ void ntfs_attr_close(struct ntfs_inode *ni)
+@@ -3437,6 +3493,7 @@ void ntfs_attr_close(struct ntfs_inode *ni)
   */
  int ntfs_attr_map_whole_runlist(struct ntfs_inode *ni)
  {
@@ -282,7 +282,7 @@ index 6ee6b6bcac1d..e584fb961666 100644
  	s64 next_vcn, last_vcn, highest_vcn;
  	struct ntfs_attr_search_ctx *ctx;
  	struct ntfs_volume *vol = ni->vol;
-@@ -3451,6 +3508,8 @@ int ntfs_attr_map_whole_runlist(struct ntfs_inode *ni)
+@@ -3488,6 +3545,8 @@ int ntfs_attr_map_whole_runlist(struct ntfs_inode *ni)
  							   &new_rl_count);
  			if (IS_ERR(rl)) {
  				err = PTR_ERR(rl);
@@ -291,7 +291,7 @@ index 6ee6b6bcac1d..e584fb961666 100644
  				goto err_out;
  			}
  			ni->runlist.rl = rl;
-@@ -3460,7 +3519,8 @@ int ntfs_attr_map_whole_runlist(struct ntfs_inode *ni)
+@@ -3497,7 +3556,8 @@ int ntfs_attr_map_whole_runlist(struct ntfs_inode *ni)
  		/* Are we in the first extent? */
  		if (!next_vcn) {
  			if (a->data.non_resident.lowest_vcn) {
@@ -301,7 +301,7 @@ index 6ee6b6bcac1d..e584fb961666 100644
  				ntfs_error(sb,
  					"First extent of inode %llu attribute has non-zero lowest_vcn",
  					(unsigned long long)ni->mft_no);
-@@ -3483,18 +3543,27 @@ int ntfs_attr_map_whole_runlist(struct ntfs_inode *ni)
+@@ -3520,18 +3580,27 @@ int ntfs_attr_map_whole_runlist(struct ntfs_inode *ni)
  
  		/* Avoid endless loops due to corruption. */
  		if (next_vcn < le64_to_cpu(a->data.non_resident.lowest_vcn)) {
@@ -331,7 +331,7 @@ index 6ee6b6bcac1d..e584fb961666 100644
  		ntfs_error(sb,
  			"Failed to load full runlist: inode: %llu highest_vcn: 0x%llx last_vcn: 0x%llx",
  			(unsigned long long)ni->mft_no,
-@@ -3511,6 +3580,8 @@ int ntfs_attr_map_whole_runlist(struct ntfs_inode *ni)
+@@ -3548,6 +3617,8 @@ int ntfs_attr_map_whole_runlist(struct ntfs_inode *ni)
  
  err_out:
  	ntfs_attr_put_search_ctx(ctx);
@@ -344,7 +344,7 @@ diff --git a/fs/ntfs/bitmap.c b/fs/ntfs/bitmap.c
 index 0ad80255d622..686bd8648724 100644
 --- a/fs/ntfs/bitmap.c
 +++ b/fs/ntfs/bitmap.c
-@@ -339,7 +339,7 @@ int __ntfs_bitmap_set_bits_in_run(struct inode *vi, const s64 start_bit,
+@@ -339,7 +339,7 @@ rollback:
  		ntfs_error(vi->i_sb,
  			"Failed to map subsequent page (error %i) and rollback failed (error %i). Aborting and leaving inconsistent metadata. Unmount and run chkdsk.",
  			err, pos);
@@ -357,7 +357,7 @@ diff --git a/fs/ntfs/lcnalloc.c b/fs/ntfs/lcnalloc.c
 index 7e00016f42ad..870f5e39ad21 100644
 --- a/fs/ntfs/lcnalloc.c
 +++ b/fs/ntfs/lcnalloc.c
-@@ -792,7 +792,7 @@ switch_to_data1_zone:		search_zone = 2;
+@@ -792,7 +792,7 @@ out:
  			ntfs_error(vol->sb,
  				"Failed to rollback (error %i). Leaving inconsistent metadata! Unmount and run chkdsk.",
  				err2);
@@ -405,7 +405,7 @@ index 7e00016f42ad..870f5e39ad21 100644
  				goto err_out;
  			}
  		}
-@@ -1073,7 +1082,7 @@ s64 __ntfs_cluster_free(struct ntfs_inode *ni, const s64 start_vcn, s64 count,
+@@ -1073,7 +1082,7 @@ err_out:
  		ntfs_error(vol->sb,
  			"Failed to rollback (error %i).  Leaving inconsistent metadata!  Unmount and run chkdsk.",
  			(int)delta);
@@ -445,7 +445,7 @@ index 76ba6ab72b8a..606a30ab9fa7 100644
  	}
  	if (!vcn && !*buf && old_runlist && old_runlist->rl) {
  		*new_rl_count = old_runlist->count;
-@@ -1079,12 +1079,12 @@ struct runlist_element *ntfs_mapping_pairs_decompress(const struct ntfs_volume *
+@@ -1079,12 +1079,12 @@ mpa_err:
  		return new_rl;
  	kvfree(rl);
  	ntfs_error(vol->sb, "Failed to merge runlists.");
@@ -460,7 +460,7 @@ index 76ba6ab72b8a..606a30ab9fa7 100644
  }
  
  /*
-@@ -1337,7 +1337,7 @@ int ntfs_get_size_for_mapping_pairs(const struct ntfs_volume *vol,
+@@ -1337,7 +1337,7 @@ err_out:
  	if (rl->lcn == LCN_RL_NOT_MAPPED)
  		rls = -EINVAL;
  	else
@@ -469,7 +469,7 @@ index 76ba6ab72b8a..606a30ab9fa7 100644
  	return rls;
  }
  
-@@ -1426,7 +1426,7 @@ static inline int ntfs_write_significant_bytes(s8 *dst, const s8 *dst_max,
+@@ -1426,7 +1426,7 @@ err_out:
   * defined:
   *	-EINVAL	- Run list contains unmapped elements.  Make sure to only pass
   *		  fully mapped runlists to this function.
@@ -478,7 +478,7 @@ index 76ba6ab72b8a..606a30ab9fa7 100644
   *	-ENOSPC	- The destination buffer is too small.
   *
   * Locking: @rl must be locked on entry (either for reading or writing), it
-@@ -1585,7 +1585,7 @@ int ntfs_mapping_pairs_build(const struct ntfs_volume *vol, s8 *dst,
+@@ -1585,7 +1585,7 @@ err_out:
  	if (rl->lcn == LCN_RL_NOT_MAPPED)
  		err = -EINVAL;
  	else

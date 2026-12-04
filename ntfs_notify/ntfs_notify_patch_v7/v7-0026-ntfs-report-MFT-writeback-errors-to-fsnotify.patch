@@ -1,4 +1,4 @@
-From 73a047d44deabe7667d536e9c7237c5e00d93c28 Mon Sep 17 00:00:00 2001
+From 7cd7861b92f6b648dc9e0f4fa9ee4c4124eee728 Mon Sep 17 00:00:00 2001
 From: Baolin Liu <liubaolin@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v7 26/31] ntfs: report MFT writeback errors to fsnotify
@@ -24,7 +24,7 @@ block-mapping deduplication when extending the selected-error tracking.
 Signed-off-by: Baolin Liu <liubaolin@kylinos.cn>
 ---
 Changes in v7:
-Rebase onto ntfs-next f674e4b6c315. Avoid repeating a reported synchronous
+Rebase onto ntfs-next 660cb7022966. Avoid repeating a reported synchronous
 MFT write error in inode writeback, including extent writes. Preserve
 report ownership when the selected error changes, extending the
 tracking already introduced for standard-information lookup and MFT
@@ -41,10 +41,10 @@ Validation:
  2 files changed, 47 insertions(+), 22 deletions(-)
 
 diff --git a/fs/ntfs/inode.c b/fs/ntfs/inode.c
-index 48791b915a0a..746aadb01651 100644
+index 4abf90206ed6..9f4c88c83610 100644
 --- a/fs/ntfs/inode.c
 +++ b/fs/ntfs/inode.c
-@@ -3093,8 +3093,11 @@ int __ntfs_write_inode(struct inode *vi, int sync)
+@@ -3104,8 +3104,11 @@ int __ntfs_write_inode(struct inode *vi, int sync)
  		}
  
  		err = write_mft_record(ni, m, sync);
@@ -57,7 +57,7 @@ index 48791b915a0a..746aadb01651 100644
  	}
  	unmap_mft_record(ni);
  
-@@ -3137,8 +3140,10 @@ int __ntfs_write_inode(struct inode *vi, int sync)
+@@ -3148,8 +3151,10 @@ int __ntfs_write_inode(struct inode *vi, int sync)
  				tm = map_mft_record(tni);
  				if (IS_ERR(tm)) {
  					mutex_unlock(&tni->mrec_lock);
@@ -69,7 +69,7 @@ index 48791b915a0a..746aadb01651 100644
  					continue;
  				}
  
-@@ -3147,8 +3152,10 @@ int __ntfs_write_inode(struct inode *vi, int sync)
+@@ -3158,8 +3163,10 @@ int __ntfs_write_inode(struct inode *vi, int sync)
  				mutex_unlock(&tni->mrec_lock);
  
  				if (unlikely(ret)) {
@@ -181,7 +181,7 @@ index 545b73314c70..00cc0e2cbec0 100644
  		goto unmap_err_out;
  	}
  
-@@ -812,8 +822,13 @@ int write_mft_record_nolock(struct ntfs_inode *ni, struct mft_record *m, int syn
+@@ -812,8 +822,13 @@ err_out:
  		mark_mft_record_dirty(ni);
  		if (!sync)
  			err = 0;

@@ -1,4 +1,4 @@
-From 6f6ec911c114f347781587d3d96d25c02665bbff Mon Sep 17 00:00:00 2001
+From b37015e3ba67b50f9fa2537db110687a48a0cabd Mon Sep 17 00:00:00 2001
 From: Dandan Wu <wudandan@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v7 06/31] ntfs: report required system file and volume
@@ -18,7 +18,7 @@ Reviewed-by: Baolin Liu <liubaolin@kylinos.cn>
 Signed-off-by: Dandan Wu <wudandan@kylinos.cn>
 ---
 Changes in v7:
-Rebase onto ntfs-next f674e4b6c315; retain the v6 logical change.
+Rebase onto ntfs-next 660cb7022966; retain the v6 logical change.
 
  fs/ntfs/super.c | 184 +++++++++++++++++++++++++++++++++---------------
  1 file changed, 127 insertions(+), 57 deletions(-)
@@ -53,7 +53,7 @@ index 7e7640012d1b..d975effb9558 100644
  		if (!IS_ERR(vi))
  			iput(vi);
  		ntfs_error(vol->sb, "Failed to load hiberfil.sys.");
-@@ -1495,9 +1504,9 @@ static int check_windows_hibernation_status(struct ntfs_volume *vol)
+@@ -1495,9 +1504,9 @@ iput_out:
   * load_and_init_attrdef - load the attribute definitions table for a volume
   * @vol:	ntfs super block describing device whose attrdef to load
   *
@@ -114,7 +114,7 @@ index 7e7640012d1b..d975effb9558 100644
  		addr = kmap_local_folio(folio, 0);
  		memcpy((u8 *)vol->attrdef + (index++ << PAGE_SHIFT),
  				addr, size);
-@@ -1543,7 +1566,7 @@ static bool load_and_init_attrdef(struct ntfs_volume *vol)
+@@ -1543,7 +1566,7 @@ read_partial_attrdef_page:
  	vol->attrdef_size = i_size;
  	ntfs_debug("Read %llu bytes from $AttrDef.", i_size);
  	iput(ino);
@@ -123,7 +123,7 @@ index 7e7640012d1b..d975effb9558 100644
  free_iput_failed:
  	kvfree(vol->attrdef);
  	vol->attrdef = NULL;
-@@ -1551,16 +1574,16 @@ static bool load_and_init_attrdef(struct ntfs_volume *vol)
+@@ -1551,16 +1574,16 @@ iput_failed:
  	iput(ino);
  failed:
  	ntfs_error(sb, "Failed to initialize attribute definition table.");
@@ -191,7 +191,7 @@ index 7e7640012d1b..d975effb9558 100644
  		addr = kmap_local_folio(folio, 0);
  		memcpy((char *)vol->upcase + (index++ << PAGE_SHIFT),
  				addr, size);
-@@ -1614,7 +1647,7 @@ static bool load_and_init_upcase(struct ntfs_volume *vol)
+@@ -1614,7 +1647,7 @@ read_partial_upcase_page:
  	if (!default_upcase) {
  		ntfs_debug("Using volume specified $UpCase since default is not present.");
  		mutex_unlock(&ntfs_lock);
@@ -200,7 +200,7 @@ index 7e7640012d1b..d975effb9558 100644
  	}
  	if (default_upcase_len == vol->upcase_len &&
  	    !memcmp(vol->upcase, default_upcase,
-@@ -1624,11 +1657,11 @@ static bool load_and_init_upcase(struct ntfs_volume *vol)
+@@ -1624,11 +1657,11 @@ read_partial_upcase_page:
  		ntfs_nr_upcase_users++;
  		mutex_unlock(&ntfs_lock);
  		ntfs_debug("Volume specified $UpCase matches default. Using default.");
@@ -214,7 +214,7 @@ index 7e7640012d1b..d975effb9558 100644
  iput_upcase_failed:
  	iput(ino);
  	kvfree(vol->upcase);
-@@ -1641,11 +1674,11 @@ static bool load_and_init_upcase(struct ntfs_volume *vol)
+@@ -1641,11 +1674,11 @@ upcase_failed:
  		ntfs_nr_upcase_users++;
  		mutex_unlock(&ntfs_lock);
  		ntfs_error(sb, "Failed to load $UpCase from the volume. Using default.");
@@ -317,7 +317,7 @@ index 7e7640012d1b..d975effb9558 100644
  	for (i = 0; i < ni->runlist.count - 1; i++) {
  		struct runlist_element *rl = &ni->runlist.rl[i];
  
-@@ -1746,17 +1788,20 @@ static int load_and_check_badclus(struct ntfs_volume *vol)
+@@ -1746,17 +1788,20 @@ iput_bad:
  iput_base:
  	iput(base_ino);
  	if (err)
@@ -343,7 +343,7 @@ index 7e7640012d1b..d975effb9558 100644
  		ntfs_warning(sb,
  			     "Marked %lld bad clusters as used in $Bitmap.",
  			     free_bits);
-@@ -1764,7 +1809,11 @@ static int load_and_check_badclus(struct ntfs_volume *vol)
+@@ -1764,7 +1809,11 @@ iput_base:
  	if (vol->bad_clusters)
  		pr_info("volume contains %lld bad clusters, dev %s\n",
  			vol->bad_clusters, sb->s_id);
@@ -415,7 +415,7 @@ index 7e7640012d1b..d975effb9558 100644
  		iput(vol->lcnbmp_ino);
  bitmap_failed:
  		ntfs_error(sb, "Failed to load $Bitmap.");
-@@ -1855,8 +1913,9 @@ static int load_system_files(struct ntfs_volume *vol)
+@@ -1855,8 +1913,9 @@ bitmap_failed:
  	 * Get the volume inode and setup our cache of the volume flags and
  	 * version.
  	 */
@@ -426,7 +426,7 @@ index 7e7640012d1b..d975effb9558 100644
  		vol->vol_ino = NULL;
  volume_failed:
  		ntfs_error(sb, "Failed to load $Volume.");
-@@ -1864,6 +1923,7 @@ static int load_system_files(struct ntfs_volume *vol)
+@@ -1864,6 +1923,7 @@ volume_failed:
  	}
  	m = map_mft_record(NTFS_I(vol->vol_ino));
  	if (IS_ERR(m)) {
@@ -434,7 +434,7 @@ index 7e7640012d1b..d975effb9558 100644
  iput_volume_failed:
  		iput(vol->vol_ino);
  		vol->vol_ino = NULL;
-@@ -1891,8 +1951,14 @@ static int load_system_files(struct ntfs_volume *vol)
+@@ -1891,8 +1951,14 @@ iput_volume_failed:
  	}
  
  	ntfs_attr_reinit_search_ctx(ctx);
@@ -451,7 +451,7 @@ index 7e7640012d1b..d975effb9558 100644
  		ntfs_attr_put_search_ctx(ctx);
  get_ctx_vol_failed:
  		unmap_mft_record(NTFS_I(vol->vol_ino));
-@@ -1956,10 +2022,9 @@ static int load_system_files(struct ntfs_volume *vol)
+@@ -1956,10 +2022,9 @@ get_ctx_vol_failed:
  
  	kvfree(rp);
  	/* Get the root directory inode so we can do path lookups. */
@@ -464,7 +464,7 @@ index 7e7640012d1b..d975effb9558 100644
  		ntfs_error(sb, "Failed to load root directory.");
  		goto iput_logfile_err_out;
  	}
-@@ -2042,19 +2107,22 @@ static int load_system_files(struct ntfs_volume *vol)
+@@ -2042,19 +2107,22 @@ get_ctx_vol_failed:
  		return 0;
  	/* NTFS 3.0+ specific initialization. */
  	/* Get the security descriptors inode. */
@@ -492,7 +492,7 @@ index 7e7640012d1b..d975effb9558 100644
  		ntfs_error(sb, "Failed to load $Extend.");
  		goto iput_sec_err_out;
  	}
-@@ -2094,6 +2162,8 @@ static int load_system_files(struct ntfs_volume *vol)
+@@ -2094,6 +2162,8 @@ iput_mftbmp_err_out:
  	iput(vol->mftbmp_ino);
  iput_mirr_err_out:
  	iput(vol->mftmirr_ino);

@@ -1,4 +1,4 @@
-From 4f22b8933d1bf18a466a881b5c3cf2f093efe1c3 Mon Sep 17 00:00:00 2001
+From 643417c981f913656d38f90c6a61285e08d17152 Mon Sep 17 00:00:00 2001
 From: Baolin Liu <liubaolin@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v7 25/31] ntfs: report MFT bitmap and data growth recovery
@@ -16,7 +16,7 @@ without replacing the merge error.
 Signed-off-by: Baolin Liu <liubaolin@kylinos.cn>
 ---
 Changes in v7:
-Rebase onto ntfs-next f674e4b6c315; retain the v6 logical change.
+Rebase onto ntfs-next 660cb7022966; retain the v6 logical change.
 
  fs/ntfs/mft.c | 204 +++++++++++++++++++++++++++++++++-----------------
  1 file changed, 136 insertions(+), 68 deletions(-)
@@ -25,7 +25,7 @@ diff --git a/fs/ntfs/mft.c b/fs/ntfs/mft.c
 index 97e35cb358f4..545b73314c70 100644
 --- a/fs/ntfs/mft.c
 +++ b/fs/ntfs/mft.c
-@@ -1339,6 +1339,7 @@ static int ntfs_mft_attr_extend(struct ntfs_inode *ni,
+@@ -1339,6 +1339,7 @@ out:
   */
  static int ntfs_mft_bitmap_extend_allocation_nolock(struct ntfs_volume *vol)
  {
@@ -62,7 +62,7 @@ index 97e35cb358f4..545b73314c70 100644
  	}
  	lcn = rl->lcn + rl->length;
  	ntfs_debug("Last lcn of mft bitmap attribute is 0x%llx.",
-@@ -1452,15 +1456,21 @@ static int ntfs_mft_bitmap_extend_allocation_nolock(struct ntfs_volume *vol)
+@@ -1452,15 +1456,21 @@ alloc_cluster:
  		status.added_cluster = rl2->lcn == lcn;
  		rl = ntfs_runlists_merge(&mftbmp_ni->runlist, rl2, 0, &new_rl_count);
  		if (IS_ERR(rl)) {
@@ -87,7 +87,7 @@ index 97e35cb358f4..545b73314c70 100644
  		}
  		mftbmp_ni->runlist.rl = rl;
  		mftbmp_ni->runlist.count = new_rl_count;
-@@ -1493,8 +1503,10 @@ static int ntfs_mft_bitmap_extend_allocation_nolock(struct ntfs_volume *vol)
+@@ -1493,8 +1503,10 @@ alloc_cluster:
  	if (unlikely(ret)) {
  		ntfs_error(vol->sb,
  			"Failed to find last attribute extent of mft bitmap attribute.");
@@ -100,7 +100,7 @@ index 97e35cb358f4..545b73314c70 100644
  		goto undo_alloc;
  	}
  	a = ctx->attr;
-@@ -1513,7 +1525,9 @@ static int ntfs_mft_bitmap_extend_allocation_nolock(struct ntfs_volume *vol)
+@@ -1513,7 +1525,9 @@ alloc_cluster:
  			"Get size for mapping pairs failed for mft bitmap attribute extent.");
  		ret = mp_size;
  		if (!ret)
@@ -111,7 +111,7 @@ index 97e35cb358f4..545b73314c70 100644
  		goto undo_alloc;
  	}
  	/* Expand the attribute record if necessary. */
-@@ -1536,6 +1550,8 @@ static int ntfs_mft_bitmap_extend_allocation_nolock(struct ntfs_volume *vol)
+@@ -1536,6 +1550,8 @@ alloc_cluster:
  	if (unlikely(ret)) {
  		ntfs_error(vol->sb,
  			"Failed to build mapping pairs array for mft bitmap attribute.");
@@ -120,7 +120,7 @@ index 97e35cb358f4..545b73314c70 100644
  		goto undo_alloc;
  	}
  	/* Update the highest_vcn. */
-@@ -1558,6 +1574,10 @@ static int ntfs_mft_bitmap_extend_allocation_nolock(struct ntfs_volume *vol)
+@@ -1558,6 +1574,10 @@ extended_ok:
  		if (unlikely(ret)) {
  			ntfs_error(vol->sb,
  				"Failed to find first attribute extent of mft bitmap attribute.");
@@ -131,7 +131,7 @@ index 97e35cb358f4..545b73314c70 100644
  			goto restore_undo_alloc;
  		}
  		a = ctx->attr;
-@@ -1578,9 +1598,10 @@ static int ntfs_mft_bitmap_extend_allocation_nolock(struct ntfs_volume *vol)
+@@ -1578,9 +1598,10 @@ extended_ok:
  
  restore_undo_alloc:
  	ntfs_attr_reinit_search_ctx(ctx);
@@ -145,7 +145,7 @@ index 97e35cb358f4..545b73314c70 100644
  		ntfs_error(vol->sb,
  			"Failed to find last attribute extent of mft bitmap attribute.%s", es);
  		write_lock_irqsave(&mftbmp_ni->size_lock, flags);
-@@ -1593,8 +1614,8 @@ static int ntfs_mft_bitmap_extend_allocation_nolock(struct ntfs_volume *vol)
+@@ -1593,8 +1614,8 @@ restore_undo_alloc:
  		 * The only thing that is now wrong is ->allocated_size of the
  		 * base attribute extent which chkdsk should be able to fix.
  		 */
@@ -156,7 +156,7 @@ index 97e35cb358f4..545b73314c70 100644
  	}
  	a = ctx->attr;
  	a->data.non_resident.highest_vcn = cpu_to_le64(rl[1].vcn - 2);
-@@ -1612,37 +1633,46 @@ static int ntfs_mft_bitmap_extend_allocation_nolock(struct ntfs_volume *vol)
+@@ -1612,37 +1633,46 @@ undo_alloc:
  	}
  	/* Deallocate the cluster. */
  	down_write(&vol->lcnbmp_lock);
@@ -219,7 +219,7 @@ index 97e35cb358f4..545b73314c70 100644
  	return ret;
  }
  
-@@ -1662,6 +1692,7 @@ static int ntfs_mft_bitmap_extend_allocation_nolock(struct ntfs_volume *vol)
+@@ -1662,6 +1692,7 @@ undo_alloc:
   */
  static int ntfs_mft_bitmap_extend_initialized_nolock(struct ntfs_volume *vol)
  {
@@ -280,7 +280,7 @@ index 97e35cb358f4..545b73314c70 100644
  put_err_out:
  		ntfs_attr_put_search_ctx(ctx);
  unm_err_out:
-@@ -1772,6 +1808,8 @@ static int ntfs_mft_bitmap_extend_initialized_nolock(struct ntfs_volume *vol)
+@@ -1772,6 +1808,8 @@ unm_err_out:
  	read_unlock_irqrestore(&mftbmp_ni->size_lock, flags);
  #endif /* DEBUG */
  err_out:
@@ -289,7 +289,7 @@ index 97e35cb358f4..545b73314c70 100644
  	return ret;
  }
  
-@@ -1797,6 +1835,7 @@ static int ntfs_mft_bitmap_extend_initialized_nolock(struct ntfs_volume *vol)
+@@ -1797,6 +1835,7 @@ err_out:
   */
  static int ntfs_mft_data_extend_allocation_nolock(struct ntfs_volume *vol)
  {
@@ -382,7 +382,7 @@ index 97e35cb358f4..545b73314c70 100644
  		goto undo_alloc;
  	}
  	/* Update the highest_vcn. */
-@@ -2004,6 +2057,10 @@ static int ntfs_mft_data_extend_allocation_nolock(struct ntfs_volume *vol)
+@@ -2004,6 +2057,10 @@ extended_ok:
  		if (unlikely(ret)) {
  			ntfs_error(vol->sb,
  				"Failed to find first attribute extent of mft data attribute.");
@@ -393,7 +393,7 @@ index 97e35cb358f4..545b73314c70 100644
  			goto restore_undo_alloc;
  		}
  		a = ctx->attr;
-@@ -2023,8 +2080,9 @@ static int ntfs_mft_data_extend_allocation_nolock(struct ntfs_volume *vol)
+@@ -2023,8 +2080,9 @@ extended_ok:
  	return 0;
  restore_undo_alloc:
  	ntfs_attr_reinit_search_ctx(ctx);
@@ -405,7 +405,7 @@ index 97e35cb358f4..545b73314c70 100644
  		ntfs_error(vol->sb,
  			"Failed to find last attribute extent of mft data attribute.%s", es);
  		write_lock_irqsave(&mft_ni->size_lock, flags);
-@@ -2037,8 +2095,8 @@ static int ntfs_mft_data_extend_allocation_nolock(struct ntfs_volume *vol)
+@@ -2037,8 +2095,8 @@ restore_undo_alloc:
  		 * The only thing that is now wrong is ->allocated_size of the
  		 * base attribute extent which chkdsk should be able to fix.
  		 */
@@ -416,7 +416,7 @@ index 97e35cb358f4..545b73314c70 100644
  	}
  	ctx->attr->data.non_resident.highest_vcn =
  			cpu_to_le64(old_last_vcn - 1);
-@@ -2049,9 +2107,10 @@ static int ntfs_mft_data_extend_allocation_nolock(struct ntfs_volume *vol)
+@@ -2049,9 +2107,10 @@ undo_alloc:
  	 * is dropped, as lcnbmp_lock nests outside it (see above).
  	 */
  	down_write(&mft_ni->runlist.lock);
@@ -429,7 +429,7 @@ index 97e35cb358f4..545b73314c70 100644
  		/*
  		 * The runlist may still reference the clusters, so leave them
  		 * allocated until chkdsk.
-@@ -2060,15 +2119,19 @@ static int ntfs_mft_data_extend_allocation_nolock(struct ntfs_volume *vol)
+@@ -2060,15 +2119,19 @@ undo_alloc:
  		alloc_rl = NULL;
  	}
  	up_write(&mft_ni->runlist.lock);
@@ -455,7 +455,7 @@ index 97e35cb358f4..545b73314c70 100644
  	}
  	if (ctx) {
  		a = ctx->attr;
-@@ -2084,21 +2147,26 @@ static int ntfs_mft_data_extend_allocation_nolock(struct ntfs_volume *vol)
+@@ -2084,21 +2147,26 @@ undo_alloc:
  			up_read(&mft_ni->runlist.lock);
  			if (err) {
  				ntfs_error(vol->sb, "Failed to restore mapping pairs array.%s", es);

@@ -1,4 +1,4 @@
-From 7aa0eccd2ad5ccebe30cf08ed66acbd1c4c3119e Mon Sep 17 00:00:00 2001
+From 26adfaff32172f016ce220d32ef15df4e5659524 Mon Sep 17 00:00:00 2001
 From: Xuewen Wang <wangxuewen@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v7 03/31] ntfs: retain directory iteration state after errors
@@ -15,16 +15,16 @@ Reviewed-by: Baolin Liu <liubaolin@kylinos.cn>
 Signed-off-by: Xuewen Wang <wangxuewen@kylinos.cn>
 ---
 Changes in v7:
-Rebase onto ntfs-next f674e4b6c315; retain the v6 logical change.
+Rebase onto ntfs-next 660cb7022966; retain the v6 logical change.
 
  fs/ntfs/dir.c | 14 +++++++++++---
  1 file changed, 11 insertions(+), 3 deletions(-)
 
 diff --git a/fs/ntfs/dir.c b/fs/ntfs/dir.c
-index a93f3566603b..ed1d4188e947 100644
+index 2ff90852bccc..ab53b03ba361 100644
 --- a/fs/ntfs/dir.c
 +++ b/fs/ntfs/dir.c
-@@ -819,7 +819,9 @@ static int ntfs_readdir(struct file *file, struct dir_context *actor)
+@@ -822,7 +822,9 @@ static int ntfs_readdir(struct file *file, struct dir_context *actor)
  		err = ntfs_index_lookup(private->key,
  					le16_to_cpu(private->key_length),
  					ictx);
@@ -35,7 +35,7 @@ index a93f3566603b..ed1d4188e947 100644
  			next = ictx->entry;
  			/*
  			 * Update ie_pos with private->curr_pos
-@@ -833,6 +835,8 @@ static int ntfs_readdir(struct file *file, struct dir_context *actor)
+@@ -836,6 +838,8 @@ static int ntfs_readdir(struct file *file, struct dir_context *actor)
  					goto out;
  			}
  
@@ -44,7 +44,7 @@ index a93f3566603b..ed1d4188e947 100644
  			goto nextdir;
  		} else {
  			goto out;
-@@ -915,6 +919,7 @@ static int ntfs_readdir(struct file *file, struct dir_context *actor)
+@@ -918,6 +922,7 @@ static int ntfs_readdir(struct file *file, struct dir_context *actor)
  		goto nextdir;
  
  	while (1) {
@@ -52,7 +52,7 @@ index a93f3566603b..ed1d4188e947 100644
  		next = ntfs_index_next(next, ictx);
  		if (IS_ERR(next)) {
  			err = PTR_ERR(next);
-@@ -1003,7 +1008,11 @@ static int ntfs_readdir(struct file *file, struct dir_context *actor)
+@@ -1006,7 +1011,11 @@ filldir:
  			private->key_length = next->key_length;
  			break;
  		}
@@ -64,7 +64,7 @@ index a93f3566603b..ed1d4188e947 100644
  	}
  
  	if (!err)
-@@ -1029,9 +1038,8 @@ static int ntfs_readdir(struct file *file, struct dir_context *actor)
+@@ -1032,9 +1041,8 @@ out:
  	if (err) {
  		if (private) {
  			private->curr_pos = actor->pos;

@@ -1,4 +1,4 @@
-From 40cebcad766039a98f19b6f2ce4ae28b8d22a0d1 Mon Sep 17 00:00:00 2001
+From 086746448dc5645ffb198bfcb57533e6cc6412fa Mon Sep 17 00:00:00 2001
 From: Baolin Liu <liubaolin@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v7 11/31] ntfs: report attribute lookup and validation errors
@@ -22,10 +22,10 @@ Remove the obsolete signal-error exception in external attribute lookup.
  2 files changed, 71 insertions(+), 31 deletions(-)
 
 diff --git a/fs/ntfs/attrib.c b/fs/ntfs/attrib.c
-index e584fb961666..4219ef587538 100644
+index f5949ec8c346..3e3705a4dcf7 100644
 --- a/fs/ntfs/attrib.c
 +++ b/fs/ntfs/attrib.c
-@@ -898,7 +898,7 @@ static bool ntfs_attr_value_is_valid(struct ntfs_volume *vol,
+@@ -898,7 +898,7 @@ corrupt:
   * @ctx->attr will point to the attribute before which the attribute being
   * searched for would need to be inserted if such an action were to be desired.
   *
@@ -121,7 +121,7 @@ index e584fb961666..4219ef587538 100644
   * @ctx->attr is undefined and in particular do not rely on it not changing.
   */
  static int ntfs_external_attr_find(const __le32 type,
-@@ -1359,7 +1379,8 @@ static int ntfs_external_attr_find(const __le32 type,
+@@ -1359,7 +1379,8 @@ find_attr_list_attr:
  
  			/* Not found?!? Absurd! */
  			ntfs_error(ctx->ntfs_ino->vol->sb, "Attribute list wasn't found");
@@ -131,7 +131,7 @@ index e584fb961666..4219ef587538 100644
  		}
  	}
  	for (;; al_entry = next_al_entry) {
-@@ -1458,7 +1479,8 @@ static int ntfs_external_attr_find(const __le32 type,
+@@ -1458,7 +1479,8 @@ is_enumeration:
  				ntfs_error(vol->sb,
  					"Found stale mft reference in attribute list of base inode 0x%llx.%s",
  					base_ni->mft_no, es);
@@ -141,7 +141,7 @@ index e584fb961666..4219ef587538 100644
  				break;
  			}
  		} else { /* Mft references do not match. */
-@@ -1483,7 +1505,7 @@ static int ntfs_external_attr_find(const __le32 type,
+@@ -1483,7 +1505,7 @@ is_enumeration:
  							base_ni->mft_no, es);
  					err = PTR_ERR(ctx->mrec);
  					if (err == -ENOENT)
@@ -150,7 +150,7 @@ index e584fb961666..4219ef587538 100644
  					/* Cause @ctx to be sanitized below. */
  					ni = NULL;
  					break;
-@@ -1537,7 +1559,7 @@ static int ntfs_external_attr_find(const __le32 type,
+@@ -1537,7 +1559,7 @@ do_next_attr_loop:
  		/*
  		 * If the type and/or the name are mismatched between the
  		 * attribute list entry and the attribute record, there is
@@ -159,7 +159,7 @@ index e584fb961666..4219ef587538 100644
  		 */
  		if (al_entry->type != a->type)
  			break;
-@@ -1596,11 +1618,13 @@ static int ntfs_external_attr_find(const __le32 type,
+@@ -1596,11 +1618,13 @@ corrupt:
  			"Base inode 0x%llx contains corrupt attribute, mft %#llx, type %#x. %s",
  			(long long)base_ni->mft_no, (long long)mft_no, type,
  			"Unmount and run chkdsk.");
@@ -235,7 +235,7 @@ index e584fb961666..4219ef587538 100644
  	/* Check the flags and return the result. */
  	if (ad->flags & ATTR_DEF_RESIDENT)
  		return -EPERM;
-@@ -3275,6 +3300,7 @@ static void ntfs_attr_init(struct ntfs_inode *ni, const bool non_resident,
+@@ -3312,6 +3337,7 @@ static void ntfs_attr_init(struct ntfs_inode *ni, const bool non_resident,
  int ntfs_attr_open(struct ntfs_inode *ni, const __le32 type,
  		__le16 *name, u32 name_len)
  {
@@ -243,7 +243,7 @@ index e584fb961666..4219ef587538 100644
  	struct ntfs_attr_search_ctx *ctx;
  	__le16 *newname = NULL;
  	struct attr_record *a;
-@@ -3367,10 +3393,11 @@ int ntfs_attr_open(struct ntfs_inode *ni, const __le32 type,
+@@ -3404,10 +3430,11 @@ int ntfs_attr_open(struct ntfs_inode *ni, const __le32 type,
  	    ((!(a->flags & ATTR_IS_COMPRESSED) != !NInoCompressed(ni)) ||
  	     (!(a->flags & ATTR_IS_SPARSE)     != !NInoSparse(ni)) ||
  	     (!(a->flags & ATTR_IS_ENCRYPTED)  != !NInoEncrypted(ni)))) {
@@ -256,7 +256,7 @@ index e584fb961666..4219ef587538 100644
  		goto put_err_out;
  	}
  
-@@ -3386,7 +3413,8 @@ int ntfs_attr_open(struct ntfs_inode *ni, const __le32 type,
+@@ -3423,7 +3450,8 @@ int ntfs_attr_open(struct ntfs_inode *ni, const __le32 type,
  		}
  
  		if ((a->flags & ATTR_IS_COMPRESSED) && !a->data.non_resident.compression_unit) {
@@ -266,7 +266,7 @@ index e584fb961666..4219ef587538 100644
  			pr_err("Compressed inode %lld attr 0x%x has no compression unit\n",
  					(unsigned long long)ni->mft_no, type);
  			goto put_err_out;
-@@ -3419,6 +3447,8 @@ int ntfs_attr_open(struct ntfs_inode *ni, const __le32 type,
+@@ -3456,6 +3484,8 @@ int ntfs_attr_open(struct ntfs_inode *ni, const __le32 type,
  	ntfs_attr_put_search_ctx(ctx);
  out:
  	ntfs_debug("\n");
@@ -275,7 +275,7 @@ index e584fb961666..4219ef587538 100644
  	return err;
  
  put_err_out:
-@@ -5804,6 +5834,7 @@ int ntfs_attr_remove(struct ntfs_inode *ni, const __le32 type, __le16 *name,
+@@ -5841,6 +5871,7 @@ int ntfs_attr_remove(struct ntfs_inode *ni, const __le32 type, __le16 *name,
  void *ntfs_attr_readall(struct ntfs_inode *ni, const __le32 type,
  		__le16 *name, u32 name_len, s64 *data_size)
  {
@@ -283,7 +283,7 @@ index e584fb961666..4219ef587538 100644
  	struct ntfs_inode *bmp_ni;
  	struct inode *bmp_vi;
  	void *data, *ret = NULL;
-@@ -5820,11 +5851,16 @@ void *ntfs_attr_readall(struct ntfs_inode *ni, const __le32 type,
+@@ -5857,11 +5888,16 @@ void *ntfs_attr_readall(struct ntfs_inode *ni, const __le32 type,
  	}
  	bmp_ni = NTFS_I(bmp_vi);
  
@@ -302,7 +302,7 @@ index e584fb961666..4219ef587538 100644
  		goto out;
  	}
  
-@@ -5837,8 +5873,10 @@ void *ntfs_attr_readall(struct ntfs_inode *ni, const __le32 type,
+@@ -5874,8 +5910,10 @@ void *ntfs_attr_readall(struct ntfs_inode *ni, const __le32 type,
  	size = ntfs_inode_attr_pread(VFS_I(bmp_ni), 0, bmp_ni->data_size,
  			(u8 *)data);
  	if (size != bmp_ni->data_size) {
@@ -314,7 +314,7 @@ index e584fb961666..4219ef587538 100644
  		kvfree(data);
  		goto out;
  	}
-@@ -5849,6 +5887,8 @@ void *ntfs_attr_readall(struct ntfs_inode *ni, const __le32 type,
+@@ -5886,6 +5924,8 @@ out:
  	iput(bmp_vi);
  err_exit:
  	ntfs_debug("\n");
@@ -324,7 +324,7 @@ index e584fb961666..4219ef587538 100644
  }
  
 diff --git a/fs/ntfs/attrib.h b/fs/ntfs/attrib.h
-index 9d6bf0320219..5a133ba741a6 100644
+index 0415f817dcf5..0f35802c9947 100644
 --- a/fs/ntfs/attrib.h
 +++ b/fs/ntfs/attrib.h
 @@ -89,8 +89,8 @@ void ntfs_attr_reinit_search_ctx(struct ntfs_attr_search_ctx *ctx);

@@ -1,4 +1,4 @@
-From 5c44c010ffd867b4c279d71fb8c4b13b1062c2f2 Mon Sep 17 00:00:00 2001
+From 78d5145b67a8e673ab8b957f8012f24d57dd6fc9 Mon Sep 17 00:00:00 2001
 From: Dandan Wu <wudandan@kylinos.cn>
 Date: Wed, 14 Oct 2026 07:39:10 +0800
 Subject: [PATCH v7 21/31] ntfs: report index update and recovery failures
@@ -19,13 +19,13 @@ Reviewed-by: Baolin Liu <liubaolin@kylinos.cn>
 Signed-off-by: Dandan Wu <wudandan@kylinos.cn>
 ---
 Changes in v7:
-Rebase onto ntfs-next f674e4b6c315; retain the v6 logical change.
+Rebase onto ntfs-next 660cb7022966; retain the v6 logical change.
 
  fs/ntfs/index.c | 83 +++++++++++++++++++++++++++++++++++++++----------
  1 file changed, 67 insertions(+), 16 deletions(-)
 
 diff --git a/fs/ntfs/index.c b/fs/ntfs/index.c
-index 02d9e09abed0..396966cee5b9 100644
+index e2b9f3cf75c6..54fdd374d297 100644
 --- a/fs/ntfs/index.c
 +++ b/fs/ntfs/index.c
 @@ -1170,6 +1170,7 @@ static int ntfs_ibm_add(struct ntfs_index_context *icx)
@@ -111,7 +111,7 @@ index 02d9e09abed0..396966cee5b9 100644
  
  	for (byte = 0; byte < size; byte++) {
  		if (bm[byte] == 255)
-@@ -1547,10 +1575,13 @@ static int ntfs_ir_reparent(struct ntfs_index_context *icx)
+@@ -1549,10 +1577,13 @@ resize_failed:
  			ntfs_attr_put_search_ctx(ctx);
  			ctx = NULL;
  			rollback_ret = ntfs_ir_move_to_base(icx);
@@ -126,7 +126,7 @@ index 02d9e09abed0..396966cee5b9 100644
  			goto clear_bmp;
  		}
  
-@@ -2018,8 +2049,11 @@ static int ntfs_ih_reparent_end(struct ntfs_index_context *icx, struct index_hea
+@@ -2020,8 +2051,11 @@ static int ntfs_ih_reparent_end(struct ntfs_index_context *icx, struct index_hea
  
  	ie = ntfs_ie_get_by_pos(ih, ntfs_icx_parent_pos(icx));
  	ie_prev = ntfs_ie_prev(ih, ie);
@@ -140,7 +140,7 @@ index 02d9e09abed0..396966cee5b9 100644
  	ntfs_ie_set_vcn(ie, ntfs_ie_get_vcn(ie_prev));
  
  	return ntfs_ih_takeout(icx, ih, ie_prev, ib);
-@@ -2046,8 +2080,10 @@ static int ntfs_index_rm_leaf(struct ntfs_index_context *icx)
+@@ -2048,8 +2082,10 @@ static int ntfs_index_rm_leaf(struct ntfs_index_context *icx)
  		parent_ih = &icx->ir->index;
  	else {
  		ib = kvzalloc(icx->block_size, GFP_NOFS);
@@ -153,7 +153,7 @@ index 02d9e09abed0..396966cee5b9 100644
  
  		ret = ntfs_ib_read(icx, ntfs_icx_parent_vcn(icx), ib);
  		if (ret)
-@@ -2074,12 +2110,16 @@ static int ntfs_index_rm_leaf(struct ntfs_index_context *icx)
+@@ -2076,12 +2112,16 @@ static int ntfs_index_rm_leaf(struct ntfs_index_context *icx)
  
  	ret = ntfs_ih_reparent_end(icx, parent_ih, ib);
  out:
@@ -170,7 +170,7 @@ index 02d9e09abed0..396966cee5b9 100644
  	int entry_pos, pindex;
  	s64 vcn;
  	struct index_block *ib = NULL;
-@@ -2125,7 +2165,8 @@ static int ntfs_index_rm_node(struct ntfs_index_context *icx)
+@@ -2127,7 +2167,8 @@ descend:
  		goto descend;
  
  	if (ntfs_ih_zero_entry(&ib->index)) {
@@ -180,7 +180,7 @@ index 02d9e09abed0..396966cee5b9 100644
  		ntfs_error(icx->idx_ni->vol->sb, "Empty index block");
  		goto out;
  	}
-@@ -2170,10 +2211,14 @@ static int ntfs_index_rm_node(struct ntfs_index_context *icx)
+@@ -2172,10 +2213,14 @@ descend:
  	ntfs_ie_delete(ih, entry);
  	ntfs_ie_insert(ih, ie, entry);
  
@@ -197,7 +197,7 @@ index 02d9e09abed0..396966cee5b9 100644
  	if (ret)
  		goto out2;
  
-@@ -2188,6 +2233,8 @@ static int ntfs_index_rm_node(struct ntfs_index_context *icx)
+@@ -2190,6 +2235,8 @@ out2:
  	kfree(ie);
  out:
  	kvfree(ib);
@@ -206,7 +206,7 @@ index 02d9e09abed0..396966cee5b9 100644
  	return ret;
  }
  
-@@ -2222,10 +2269,14 @@ int ntfs_index_rm(struct ntfs_index_context *icx)
+@@ -2224,10 +2271,14 @@ int ntfs_index_rm(struct ntfs_index_context *icx)
  	} else if (icx->is_in_root || !ntfs_ih_one_entry(ih)) {
  		ntfs_ie_delete(ih, icx->entry);
  
